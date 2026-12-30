@@ -54,9 +54,9 @@ In compliance with the Children's Online Privacy Protection Act (COPPA), GDPR Ar
 
 ## 4. Transparent AI & Genealogy Processing Disclosures
 
-- **No Generative AI Model Training**: Family tree data, uploaded family documents, and private memories are never used to train or fine-tune public foundation models.
+- **No Generative AI Model Training**: Family tree data, uploaded family documents, and private memories are not used by FamilyRoots to train or fine-tune public foundation models. Google handles images submitted for recognition under its [Gemini API terms](https://ai.google.dev/gemini-api/terms), which vary by service tier.
 - **Source-Grounded Genealogy Assistant**: The Genealogy Assistant Edge Worker passes private evidence exclusively as untrusted context; it does not hallucinate citations and enforces provenance flags (`provenance = 'ai_suggested'` vs `'contributor_asserted'`).
-- **Photo Tree Import**: When an owner or editor chooses to send photos for recognition, FamilyRoots sends re-encoded JPEG copies and transcription instructions to OpenAI with `store: false`. Requests omit account and tree identifiers, existing tree records, and original filenames. Recognized entries remain in the current view until reviewed. A confirmed import stores a source reference alongside the selected people and relationships.
+- **Photo Tree Import**: When an owner or editor chooses to send photos for recognition, FamilyRoots sends re-encoded JPEG copies and transcription instructions to Google Gemini. Requests omit account and tree identifiers, existing tree records, and original filenames. Recognized entries remain in the current view until reviewed. A confirmed import stores a source reference alongside the selected people and relationships.
 - **Clear Distinctions**: Automated narrative assembly in family history books is composed from verified database facts without generative AI fabrications.
 
 ---

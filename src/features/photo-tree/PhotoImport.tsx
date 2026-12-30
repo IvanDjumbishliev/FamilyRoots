@@ -111,11 +111,11 @@ export function PhotoImport({
           {photos.length > 0 && (
             <>
               <Type tone="muted">
-                The recognition button sends these images to OpenAI. Continue if
-                you have permission to share the family information shown.
+                Recognition sends these images to Google Gemini. Continue if you
+                have permission to share the family information shown.
               </Type>
               <Button
-                label={busy ? 'Working…' : 'Send to OpenAI and recognize tree'}
+                label={busy ? 'Working…' : 'Send to Gemini and recognize tree'}
                 disabled={busy}
                 onPress={() => void analyze()}
               />

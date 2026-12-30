@@ -47,20 +47,37 @@ const draft = z.strictObject({
     .max(500),
   notices: z.array(z.string().trim().min(1).max(300)).max(25),
 });
-const { $schema: _schema, ...responseSchema } = z.toJSONSchema(draft, {
+const responseSchema = z.toJSONSchema(draft, {
   target: 'draft-7',
   io: 'input',
+  override: ({ jsonSchema }) => {
+    delete jsonSchema.minLength;
+    delete jsonSchema.maxLength;
+    if (jsonSchema.exclusiveMinimum === 0) {
+      delete jsonSchema.exclusiveMinimum;
+      jsonSchema.minimum = 1;
+    }
+  },
 });
+delete responseSchema.$schema;
 const providerEnvelope = z.object({
-  status: z.literal('completed'),
-  output: z.array(
-    z.object({
-      type: z.string(),
-      content: z
-        .array(z.object({ type: z.string(), text: z.string().optional() }))
-        .optional(),
-    }),
-  ),
+  candidates: z
+    .array(
+      z.object({
+        finishReason: z.string().optional(),
+        content: z
+          .object({
+            parts: z.array(
+              z.object({
+                text: z.string().optional(),
+                thought: z.boolean().optional(),
+              }),
+            ),
+          })
+          .optional(),
+      }),
+    )
+    .optional(),
 });
 const instructions = [
   'Transcribe photos of hand-drawn family trees into an editable genealogy draft.',
@@ -93,9 +110,10 @@ Deno.serve(async (request) => {
     const url = Deno.env.get('SUPABASE_URL');
     const anon = Deno.env.get('SUPABASE_ANON_KEY');
     const secret = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-    const key = Deno.env.get('OPENAI_API_KEY');
-    const model = Deno.env.get('PHOTO_TREE_OPENAI_MODEL');
-    if (!url || !anon || !secret || !key || !model)
+    const key = Deno.env.get('GEMINI_API_KEY');
+    const model =
+      Deno.env.get('PHOTO_TREE_GEMINI_MODEL')?.trim() || 'gemini-3.8-flash';
+    if (!url || !anon || !secret || !key || !/^gemini-[a-z0-9.-]+$/.test(model))
       return json(503, {
         error: 'Photo recognition is not configured for this workspace.',
       });
@@ -177,54 +195,61 @@ Deno.serve(async (request) => {
             'The daily recognition limit has been reached. Try again after midnight UTC.',
         });
     }
-    const result = await fetch('https://api.openai.com/v1/responses', {
-      method: 'POST',
-      redirect: 'error',
-      signal: AbortSignal.timeout(105000),
-      headers: {
-        Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        instructions,
-        store: false,
-        max_output_tokens: 16000,
-        input: [
-          {
-            role: 'user',
-            content: [
-              {
-                type: 'input_text',
-                text: 'Read the attached family diagrams in order and prepare a single draft.',
-              },
-              ...images.map(({ mime, base64 }) => ({
-                type: 'input_image',
-                detail: 'high',
-                image_url: `data:${mime};base64,${base64}`,
-              })),
-            ],
-          },
-        ],
-        text: {
-          format: {
-            type: 'json_schema',
-            name: 'family_tree_photo',
-            strict: true,
-            schema: responseSchema,
-          },
+    const result = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(105000),
+        headers: {
+          'x-goog-api-key': key,
+          'Content-Type': 'application/json',
         },
-      }),
-    });
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: instructions }] },
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: 'Read the attached family diagrams in order and prepare a single draft.',
+                },
+                ...images
+                  .map(({ mime, base64 }, index) => [
+                    { text: `Photo ${index + 1}` },
+                    { inlineData: { mimeType: mime, data: base64 } },
+                  ])
+                  .flat(),
+              ],
+            },
+          ],
+          generationConfig: {
+            maxOutputTokens: 16000,
+            responseMimeType: 'application/json',
+            responseJsonSchema: responseSchema,
+          },
+        }),
+      },
+    );
+    if (result.status === 429)
+      return json(429, {
+        error: 'Gemini reached its request limit. Try again later.',
+      });
+    if (result.status === 401 || result.status === 403)
+      return json(503, {
+        error:
+          'Gemini could not authorize photo recognition. Check the server API key.',
+      });
     if (!result.ok) throw new Error('Photo provider unavailable');
     const envelope = providerEnvelope.parse(
       JSON.parse(new TextDecoder().decode(await boundedBody(result, MiB))),
     );
-    const parts = envelope.output
-      .filter((item) => item.type === 'message')
-      .flatMap((item) => item.content ?? []);
-    const output = parts.find((item) => item.type === 'output_text')?.text;
-    if (!output || parts.some((item) => item.type === 'refusal'))
+    const candidate = envelope.candidates?.[0];
+    const output = candidate?.content?.parts
+      .filter((part) => !part.thought)
+      .map((part) => part.text ?? '')
+      .join('');
+    if (!output || candidate?.finishReason !== 'STOP')
       return json(422, {
         error:
           'No draft was produced. Try a clearer crop of the handwritten chart.',
