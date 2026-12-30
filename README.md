@@ -228,7 +228,7 @@ In a connected workspace, open **Family Tree → Import tree from photos** as an
 
 Check the recognition notices, correct names, reverse or remove proposed connections, and resolve potential duplicate profiles. Choose **Confirm import** to save the reviewed people and links in one batch. Dates and relationship subtypes default to unknown. Choose biological or adoptive parent links in the preview when supported by the drawing. Verify those links in the profiles before using them to build a generational chapter.
 
-Deploy the `photo-tree-import` Supabase Edge Function with `npx supabase@3.2.0 functions deploy photo-tree-import`. Set `GEMINI_API_KEY` as an Edge Function secret. The default model is `gemini-3.8-flash`. To override it, set `PHOTO_TREE_GEMINI_MODEL` to a Gemini model supporting image input and structured output. For local development, set these variables in the Git-ignored `supabase/functions/.env` file before starting Supabase. Run `npx supabase@3.2.0 migration up --local` for an existing local database. The function uses the existing assistant quota migration.
+Deploy the `photo-tree-import` Supabase Edge Function with `npx supabase@3.2.0 functions deploy photo-tree-import`. Set `GEMINI_API_KEY` as an Edge Function secret. The default model is `gemini-3.5-flash-lite`. To override it, set `PHOTO_TREE_GEMINI_MODEL` to a Gemini model supporting image input and structured output. For local development, set these variables in the Git-ignored `supabase/functions/.env` file before starting Supabase. Run `npx supabase@3.2.0 migration up --local` for an existing local database. The function uses the existing assistant quota migration.
 
 ## Phase 12 · GEDCOM import and export
 

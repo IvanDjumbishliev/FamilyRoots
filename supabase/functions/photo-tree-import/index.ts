@@ -51,12 +51,14 @@ const responseSchema = z.toJSONSchema(draft, {
   target: 'draft-7',
   io: 'input',
   override: ({ jsonSchema }) => {
+    // Keep generation constraints small. The draft parser enforces all bounds.
     delete jsonSchema.minLength;
     delete jsonSchema.maxLength;
-    if (jsonSchema.exclusiveMinimum === 0) {
-      delete jsonSchema.exclusiveMinimum;
-      jsonSchema.minimum = 1;
-    }
+    delete jsonSchema.minItems;
+    delete jsonSchema.maxItems;
+    delete jsonSchema.minimum;
+    delete jsonSchema.maximum;
+    delete jsonSchema.exclusiveMinimum;
   },
 });
 delete responseSchema.$schema;
@@ -112,7 +114,8 @@ Deno.serve(async (request) => {
     const secret = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
     const key = Deno.env.get('GEMINI_API_KEY');
     const model =
-      Deno.env.get('PHOTO_TREE_GEMINI_MODEL')?.trim() || 'gemini-3.8-flash';
+      Deno.env.get('PHOTO_TREE_GEMINI_MODEL')?.trim() ||
+      'gemini-3.5-flash-lite';
     if (!url || !anon || !secret || !key || !/^gemini-[a-z0-9.-]+$/.test(model))
       return json(503, {
         error: 'Photo recognition is not configured for this workspace.',
@@ -273,7 +276,11 @@ Deno.serve(async (request) => {
           'No names were readable. Try a closer photo of the handwritten chart.',
       });
     return json(200, recognized);
-  } catch {
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'TimeoutError')
+      return json(504, {
+        error: 'Gemini took too long to respond. Try again with fewer photos.',
+      });
     return json(503, {
       error:
         'Could not prepare a photo draft. Try again with clearer crops or fewer photos.',
