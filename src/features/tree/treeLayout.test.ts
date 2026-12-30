@@ -184,3 +184,17 @@ test('legacy cycles and suggested links stay renderable without becoming travers
     ['A', 'B'],
   );
 });
+
+test('places ancestors below descendants and preserves line endpoints', () => {
+  const graph = indexTree(people('ancestor', 'child'), [
+    edge('ancestor', 'child'),
+  ]);
+  const layout = layoutTree(graph, new Set(['ancestor', 'child']));
+  const ancestor = layout.positions.get('ancestor')!;
+  const child = layout.positions.get('child')!;
+  assert.ok(ancestor.y > child.y);
+  assert.ok(layout.rows[0][0].person.id === 'child');
+  const points = [...layout.lines[0].path.matchAll(/[ML](-?\d+),(-?\d+)/g)];
+  assert.equal(Number(points[0][2]), ancestor.y);
+  assert.equal(Number(points.at(-1)![2]), child.y + child.height);
+});

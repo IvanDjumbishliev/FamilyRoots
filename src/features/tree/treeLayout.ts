@@ -292,12 +292,28 @@ export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
     });
   }
 
+  // Place the oldest generation at the roots and descendants above it.
+  const diagramHeight =
+    2 * margin + Math.max(0, rows.length - 1) * rowStep + cardHeight;
+  for (const person of positions.values()) {
+    person.y = diagramHeight - person.y - person.height;
+  }
+  rows.reverse();
+  for (const line of lines) {
+    line.bounds.y = diagramHeight - line.bounds.y - line.bounds.height;
+    line.path = line.path.replace(
+      /([ML])(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g,
+      (_, command: string, x: string, y: string) =>
+        `${command}${x},${diagramHeight - Number(y)}`,
+    );
+  }
+
   return {
     positions,
     rows,
     lines,
     width: 2 * margin + (widest - 1) * columnStep + cardWidth,
-    height: 2 * margin + Math.max(0, rows.length - 1) * rowStep + cardHeight,
+    height: diagramHeight + (rows.length ? 180 : 0),
   };
 }
 

@@ -52,6 +52,24 @@ export function TreeCanvas({
           <G
             transform={`translate(${transform.x} ${transform.y}) scale(${scale})`}
           >
+            {layout.rows.length > 0 && (
+              <G opacity={0.8}>
+                <Path
+                  d={`M ${layout.width / 2 - 25} ${layout.height - 185} C ${layout.width / 2 - 20} ${layout.height - 125}, ${layout.width / 2 - 35} ${layout.height - 65}, ${layout.width / 2 - 85} ${layout.height - 25} M ${layout.width / 2 + 25} ${layout.height - 185} C ${layout.width / 2 + 20} ${layout.height - 125}, ${layout.width / 2 + 35} ${layout.height - 65}, ${layout.width / 2 + 85} ${layout.height - 25}`}
+                  fill="none"
+                  stroke={colors.inputBorder}
+                  strokeWidth={8}
+                  strokeLinecap="round"
+                />
+                <Path
+                  d={`M ${layout.width / 2} ${layout.height - 110} C ${layout.width / 2} ${layout.height - 65}, ${layout.width / 2 - 10} ${layout.height - 42}, ${layout.width / 2 - 30} ${layout.height - 20} M ${layout.width / 2} ${layout.height - 75} C ${layout.width / 2 + 8} ${layout.height - 50}, ${layout.width / 2 + 18} ${layout.height - 35}, ${layout.width / 2 + 38} ${layout.height - 20}`}
+                  fill="none"
+                  stroke={colors.inputBorder}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                />
+              </G>
+            )}
             {layout.lines
               .filter((line) => overlaps(line.bounds, bounds))
               .map(({ connection, path, uncertain }) => (
@@ -62,10 +80,10 @@ export function TreeCanvas({
                   stroke={
                     connection.category === 'partnership'
                       ? colors.accent
-                      : colors.inputBorder
+                      : colors.primary
                   }
                   strokeWidth={
-                    connection.category === 'partnership' ? 2.6 : 1.8
+                    connection.category === 'partnership' ? 2.6 : 2.4
                   }
                   strokeDasharray={
                     uncertain
@@ -116,7 +134,7 @@ export function TreeCanvas({
                 width: width * scale,
                 height: height * scale,
                 backgroundColor: colors.surface,
-                borderRadius: Math.max(4, 12 * scale),
+                borderRadius: 36 * scale,
                 borderWidth: active ? 2 : 1,
                 borderColor: active ? colors.primary : colors.inputBorder,
                 alignItems: 'center',
