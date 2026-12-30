@@ -21,7 +21,10 @@ export class RequestError extends Error {
   }
 }
 
-export async function boundedBody(request: Request, limit: number) {
+export async function boundedBody(
+  request: Pick<Request, 'headers' | 'body'>,
+  limit: number,
+) {
   const declared = Number(request.headers.get('content-length') ?? 0);
   if (declared > limit)
     throw new RequestError(413, 'This upload is too large.');

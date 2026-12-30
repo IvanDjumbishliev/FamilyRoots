@@ -363,6 +363,7 @@ export function buildSections(
   );
   const events = data.events.map((e, index) => ({
     id: e.id,
+    day: e.precision === 'unknown' ? null : e.day,
     label:
       e.title ||
       (
@@ -376,6 +377,30 @@ export function buildSections(
     people: e.people,
     ref: 'E' + (index + 1),
   }));
+  const timeline = events.map((e) => ({
+    day: e.day,
+    text: `${e.date} · ${e.label} [${e.ref}]${showCite(cite(undefined, e.id))}`,
+  }));
+  for (const person of data.people) {
+    if (!person.verified) continue;
+    for (const [label, day, precision, approximate] of [
+      [w.birth, person.birth, person.birthPrecision, person.birthApproximate],
+      [w.death, person.death, person.deathPrecision, person.deathApproximate],
+    ] as const) {
+      if (!day || precision === 'unknown') continue;
+      const date = dateLabel(day, precision, approximate, settings.language);
+      const ref = names.get(person.id)!.ref;
+      timeline.push({
+        day,
+        text: `${date} · ${label} · ${person.name} [${ref}]${showCite(cite(person.id))}`,
+      });
+    }
+  }
+  timeline.sort((a, b) => {
+    if (!a.day) return b.day ? 1 : 0;
+    if (!b.day) return -1;
+    return a.day.localeCompare(b.day);
+  });
   const content: Record<SectionKey, string[]> = {
     cover: [settings.title, settings.subtitle, settings.author].filter(Boolean),
     title: [settings.title, settings.subtitle, settings.author].filter(Boolean),
@@ -472,10 +497,7 @@ export function buildSections(
         .filter(Boolean)
         .join('\n');
     }),
-    timeline: events.map(
-      (e) =>
-        `${e.date} · ${e.label} [${e.ref}]${showCite(cite(undefined, e.id))}`,
-    ),
+    timeline: timeline.map(({ text }) => text),
     sources: [
       ...references.map(
         (r) =>

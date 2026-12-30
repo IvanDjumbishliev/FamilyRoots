@@ -132,3 +132,48 @@ test('supports templates (Classic Heritage, Modern Minimal, Vintage Archive) and
     assert.equal(sections.length, 15);
   }
 });
+
+test('interleaves verified profile milestones with events and puts undated events last', () => {
+  const data = sampleContext(true);
+  data.people = [
+    {
+      ...data.people[0],
+      name: 'Мария',
+      birth: '1882-01-01',
+      birthPrecision: 'year',
+      birthApproximate: true,
+      death: '1959-06-01',
+      deathPrecision: 'month',
+    },
+    { ...data.people[1], name: 'Елена', birth: '1908-01-01', verified: false },
+  ];
+  data.events = [
+    {
+      id: 'undated',
+      title: 'Семеен спомен',
+      type: 'custom',
+      day: null,
+      precision: 'unknown',
+      approximate: false,
+      people: ['Мария'],
+    },
+    {
+      id: 'dated',
+      title: 'Преместване',
+      type: 'migration',
+      day: '1914-10-12',
+      precision: 'day',
+      approximate: false,
+      people: ['Мария'],
+    },
+  ];
+  const timeline = buildSections({ ...settings, language: 'bg' }, data).find(
+    ({ key }) => key === 'timeline',
+  )?.paragraphs;
+  assert.deepEqual(timeline, [
+    '≈ 1882 · Раждане · Мария [P1] [R1]',
+    '1914-10-12 · Преместване [E2]',
+    '1959-06 · Смърт · Мария [P1] [R1]',
+    'Неизвестно · Семеен спомен [E1]',
+  ]);
+});

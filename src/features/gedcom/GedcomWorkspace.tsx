@@ -1,9 +1,11 @@
 import { randomUUID } from 'expo-crypto';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 
+import { ActionLink } from '@/components/ActionLink';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { ErrorState } from '@/components/ErrorState';
+import { TextField } from '@/components/TextField';
 import { Type } from '@/components/Type';
 import { Choices } from '@/features/people/Choices';
 import {
@@ -14,7 +16,7 @@ import {
 } from '@/services/gedcomRepository';
 
 import { pickGedcom, saveTransferFile } from './files';
-import { cleanName, type Person } from './model';
+import { cleanName, type Citation, type Person, type Transfer } from './model';
 import { parseGedcom } from './parse';
 import { writeGedcom } from './write';
 
@@ -112,8 +114,8 @@ export function GedcomWorkspace({
           key={selection}
           preview={preview}
           onClose={() => setPreview(undefined)}
-          commit={(choices, request) =>
-            repository.commit(tree, preview.data, choices, request)
+          commit={(data, choices, request) =>
+            repository.commit(tree, data, choices, request)
           }
         />
       )}
@@ -179,19 +181,27 @@ function nameIndex(candidates: Candidate[]) {
   return index;
 }
 
-function ImportPreview({
+function photoLabels(citations: Citation[]) {
+  return citations.map(({ page }) => page).join(', ');
+}
+
+export function ImportPreview({
   preview,
+  photoTree,
   commit,
   onClose,
 }: {
   preview: Preview;
+  photoTree?: string;
   commit: (
+    data: Transfer,
     choices: Record<string, string>,
     request: string,
   ) => Promise<ImportSummary>;
   onClose: () => void;
 }) {
-  const { data, warnings } = preview;
+  const { warnings } = preview;
+  const [data, setData] = useState(preview.data);
   const matches = useMemo(() => {
     const lookup = nameIndex(preview.candidates);
     const earlier = new Map<string, Person[]>();
@@ -238,10 +248,39 @@ function ImportPreview({
       (existing.length || same.length) && !choices[data.people[index].ref],
   ).length;
   const hasLiving = data.people.some((person) => person.status !== 'deceased');
+  const invalidMerge = Object.values(choices).some(
+    (choice) =>
+      choice.startsWith('same:') && choices[choice.slice(5)] === 'skip',
+  );
+  const missingName = data.people.some(
+    ({ ref, name }) => choices[ref] !== 'skip' && !name.trim(),
+  );
   const pageSize = 8;
   const start = page * pageSize;
   function setDecision(person: Person, value: string) {
     setChoices((previous) => ({ ...previous, [person.ref]: value }));
+  }
+  function rename(person: Person, name: string) {
+    setData((current) => ({
+      ...current,
+      people: current.people.map((item) =>
+        item.ref === person.ref ? { ...item, name } : item,
+      ),
+    }));
+    setChoices((current) =>
+      Object.fromEntries(
+        Object.entries(current).filter(
+          ([ref, choice]) =>
+            ref !== person.ref && choice !== `same:${person.ref}`,
+        ),
+      ),
+    );
+  }
+  function removeLink(list: 'parents' | 'partners', index: number) {
+    setData((current) => ({
+      ...current,
+      [list]: current[list].filter((_, position) => position !== index),
+    }));
   }
   async function apply() {
     setSaving(true);
@@ -253,10 +292,16 @@ function ImportPreview({
           choices[person.ref] ?? 'create',
         ]),
       );
-      const decisions = JSON.stringify(reviewed);
+      const payload = photoTree
+        ? {
+            ...data,
+            people: data.people.map((p) => ({ ...p, name: p.name.trim() })),
+          }
+        : data;
+      const decisions = JSON.stringify([reviewed, payload]);
       if (request.current?.decisions !== decisions)
         request.current = { decisions, id: randomUUID() };
-      setSummary(await commit(reviewed, request.current.id));
+      setSummary(await commit(payload, reviewed, request.current.id));
     } catch (error) {
       setIssue(transferError(error));
     } finally {
@@ -295,22 +340,63 @@ function ImportPreview({
             : 'create')
         }
         onChange={(value) => setDecision(person, value)}
+        onRename={photoTree ? (name) => rename(person, name) : undefined}
+        disabled={saving}
       />
     ));
   else if (tab === 'relationships')
     rows = [
-      ...data.parents.map((item, index) => (
-        <Type key={`parent-${index}`}>
-          {names.get(item.parent)} → {names.get(item.child)} · {item.kind}{' '}
-          parent
-        </Type>
-      )),
-      ...data.partners.map((item, index) => (
-        <Type key={`partner-${index}`}>
-          {names.get(item.a)} and {names.get(item.b)} · {item.kind} ·{' '}
-          {item.status}
-        </Type>
-      )),
+      ...data.parents.map((item, index) =>
+        photoTree ? (
+          <PhotoLink
+            key={`parent-${index}`}
+            label={`${names.get(item.parent)} ${item.parent} → ${names.get(item.child)} ${item.child}`}
+            citations={item.citations}
+            disabled={saving}
+            kind={item.kind}
+            onKindChange={(kind) =>
+              setData((current) => ({
+                ...current,
+                parents: current.parents.map((link, position) =>
+                  position === index ? { ...link, kind } : link,
+                ),
+              }))
+            }
+            onRemove={() => removeLink('parents', index)}
+            onReverse={() =>
+              setData((current) => ({
+                ...current,
+                parents: current.parents.map((link, position) =>
+                  position === index
+                    ? { ...link, parent: link.child, child: link.parent }
+                    : link,
+                ),
+              }))
+            }
+          />
+        ) : (
+          <Type key={`parent-${index}`}>
+            {names.get(item.parent)} → {names.get(item.child)} · {item.kind}{' '}
+            parent
+          </Type>
+        ),
+      ),
+      ...data.partners.map((item, index) =>
+        photoTree ? (
+          <PhotoLink
+            key={`partner-${index}`}
+            label={`${names.get(item.a)} ${item.a} + ${names.get(item.b)} ${item.b}`}
+            citations={item.citations}
+            disabled={saving}
+            onRemove={() => removeLink('partners', index)}
+          />
+        ) : (
+          <Type key={`partner-${index}`}>
+            {names.get(item.a)} and {names.get(item.b)} · {item.kind} ·{' '}
+            {item.status}
+          </Type>
+        ),
+      ),
     ];
   else if (tab === 'events')
     rows = data.events.map((item, index) => (
@@ -323,7 +409,7 @@ function ImportPreview({
     rows = warnings.map((entry, index) => (
       <Card key={index}>
         <Type variant="label">
-          Line {entry.line} · {entry.message}
+          {photoTree ? entry.message : `Line ${entry.line} · ${entry.message}`}
         </Type>
         <Type tone="muted">{entry.original}</Type>
       </Card>
@@ -348,7 +434,7 @@ function ImportPreview({
             differed.
           </Type>
         )}
-        {warnings.length > 0 && (
+        {!photoTree && warnings.length > 0 && (
           <Button
             label="Save field report"
             variant="secondary"
@@ -356,6 +442,13 @@ function ImportPreview({
           />
         )}
         {issue && <ErrorState message={issue} />}
+        {photoTree && (
+          <ActionLink
+            href={{ pathname: '/family-tree', params: { treeId: photoTree } }}
+            label="Open Family Tree"
+            dismissTo
+          />
+        )}
         <Button
           label="Close import summary"
           variant="quiet"
@@ -375,9 +468,16 @@ function ImportPreview({
         {data.events.length} events · {data.sources.length} sources
       </Type>
       <Type tone="muted">
-        GEDCOM {preview.version} · {warnings.length} field notices · {pending}{' '}
-        duplicate decisions remaining.
+        {photoTree ? 'Photo recognition' : `GEDCOM ${preview.version}`} ·{' '}
+        {warnings.length} field notices · {pending} duplicate decisions
+        remaining.
       </Type>
+      {photoTree && (
+        <Type tone="muted">
+          Check names and connections against the source photos. Arrows point
+          from parent to child.
+        </Type>
+      )}
       <Choices
         label="Preview records"
         choices={tabs}
@@ -411,7 +511,7 @@ function ImportPreview({
           onPress={() => setPage(page + 1)}
         />
       )}
-      {warnings.length > 0 && (
+      {!photoTree && warnings.length > 0 && (
         <Button
           label="Save field report"
           variant="secondary"
@@ -439,10 +539,15 @@ function ImportPreview({
         />
       ) : null}
       {issue && <ErrorState message={issue} />}
+      {invalidMerge && (
+        <ErrorState message="Choose a new match for anyone merged with a skipped person." />
+      )}
       <Button
         disabled={
           saving ||
           !!pending ||
+          invalidMerge ||
+          missingName ||
           (hasLiving && !confirmed) ||
           data.people.every((person) => choices[person.ref] === 'skip')
         }
@@ -459,18 +564,76 @@ function ImportPreview({
   );
 }
 
+function PhotoLink({
+  label,
+  citations,
+  disabled,
+  kind,
+  onKindChange,
+  onRemove,
+  onReverse,
+}: {
+  label: string;
+  citations: Citation[];
+  disabled: boolean;
+  kind?: string;
+  onKindChange?: (kind: string) => void;
+  onRemove: () => void;
+  onReverse?: () => void;
+}) {
+  return (
+    <Card>
+      <Type>{label}</Type>
+      <Type tone="muted">Source photos · {photoLabels(citations)}</Type>
+      {kind && onKindChange && (
+        <Choices
+          label="Parent relationship"
+          value={kind}
+          choices={[
+            { value: 'other', label: 'Unspecified' },
+            { value: 'biological', label: 'Biological' },
+            { value: 'adoptive', label: 'Adoptive' },
+          ]}
+          onChange={(value) => {
+            if (!disabled) onKindChange(value);
+          }}
+        />
+      )}
+      {onReverse && (
+        <Button
+          label="Reverse parent and child"
+          disabled={disabled}
+          variant="quiet"
+          onPress={onReverse}
+        />
+      )}
+      <Button
+        label="Remove connection"
+        accessibilityLabel={`Remove connection ${label}`}
+        disabled={disabled}
+        variant="quiet"
+        onPress={onRemove}
+      />
+    </Card>
+  );
+}
+
 function PersonDecision({
   person,
   existing,
   same,
   choice,
   onChange,
+  onRename,
+  disabled,
 }: {
   person: Person;
   existing: Candidate[];
   same: Person[];
   choice: string;
   onChange: (value: string) => void;
+  onRename?: (name: string) => void;
+  disabled: boolean;
 }) {
   const [limit, setLimit] = useState(6);
   const all = [
@@ -488,6 +651,20 @@ function PersonDecision({
       <Type variant="label">
         {person.name} {person.ref}
       </Type>
+      {onRename && (
+        <>
+          <TextField
+            label={`Name for ${person.ref}`}
+            value={person.name}
+            onChangeText={onRename}
+            maxLength={160}
+            editable={!disabled}
+          />
+          <Type tone="muted">
+            Source photos · {photoLabels(person.citations)}
+          </Type>
+        </>
+      )}
       <Type tone="muted">
         {person.birth.date ?? 'Birth date unknown'} ·{' '}
         {all.length ? `${all.length} possible matches` : 'No matches found'}
@@ -495,7 +672,9 @@ function PersonDecision({
       <Choices
         label={`Import choice for ${person.name} ${person.ref}`}
         value={choice}
-        onChange={onChange}
+        onChange={(value) => {
+          if (!disabled) onChange(value);
+        }}
         choices={[
           { value: 'create', label: 'Create new person' },
           { value: 'skip', label: 'Skip person' },

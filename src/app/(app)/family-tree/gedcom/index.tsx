@@ -10,6 +10,7 @@ import { Type } from '@/components/Type';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { GedcomWorkspace } from '@/features/gedcom/GedcomWorkspace';
 import { usePeople, usePeopleQuery } from '@/features/people/usePeople';
+import { PhotoImport } from '@/features/photo-tree/PhotoImport';
 import { createGedcomRepository } from '@/services/gedcomRepository';
 import { isRecordId } from '@/services/peopleRepository';
 
@@ -17,7 +18,11 @@ export default function GedcomRoute() {
   const auth = useAuth();
   const client = auth.kind === 'ready' ? auth.client : undefined;
   const { repository, firstTree } = usePeople();
-  const { treeId } = useLocalSearchParams<{ treeId?: string }>();
+  const { treeId, mode } = useLocalSearchParams<{
+    treeId?: string;
+    mode?: string;
+  }>();
+  const photos = mode === 'photos';
   const tree = isRecordId(treeId) ? treeId : firstTree;
   const transfer = useMemo(
     () => client && createGedcomRepository(client),
@@ -37,7 +42,9 @@ export default function GedcomRoute() {
         variant="quiet"
       />
       <PageHeading
-        title="GEDCOM import and export"
+        title={
+          photos ? 'Import a tree from photos' : 'GEDCOM import and export'
+        }
         description={access.data?.name}
       />
       {access.error ? (
@@ -46,6 +53,17 @@ export default function GedcomRoute() {
         <Type>Connect and open a family tree to transfer genealogy files.</Type>
       ) : !access.data ? (
         <LoadingState label="Checking tree permissions…" />
+      ) : photos ? (
+        client && access.data.canEdit ? (
+          <PhotoImport
+            key={tree}
+            client={client}
+            repository={transfer}
+            tree={tree}
+          />
+        ) : (
+          <Type>Editing permission is required to import photos.</Type>
+        )
       ) : (
         <GedcomWorkspace
           key={tree}

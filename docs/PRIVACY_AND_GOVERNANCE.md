@@ -56,6 +56,7 @@ In compliance with the Children's Online Privacy Protection Act (COPPA), GDPR Ar
 
 - **No Generative AI Model Training**: Family tree data, uploaded family documents, and private memories are never used to train or fine-tune public foundation models.
 - **Source-Grounded Genealogy Assistant**: The Genealogy Assistant Edge Worker passes private evidence exclusively as untrusted context; it does not hallucinate citations and enforces provenance flags (`provenance = 'ai_suggested'` vs `'contributor_asserted'`).
+- **Photo Tree Import**: When an owner or editor chooses to send photos for recognition, FamilyRoots sends re-encoded JPEG copies and transcription instructions to OpenAI with `store: false`. Requests omit account and tree identifiers, existing tree records, and original filenames. Recognized entries remain in the current view until reviewed. A confirmed import stores a source reference alongside the selected people and relationships.
 - **Clear Distinctions**: Automated narrative assembly in family history books is composed from verified database facts without generative AI fabrications.
 
 ---

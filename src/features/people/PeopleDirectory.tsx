@@ -93,6 +93,16 @@ export function PeopleDirectory({
           label="Add Person"
         />
       )}
+      {result.data?.canEdit && (
+        <ActionLink
+          href={{
+            pathname: '/family-tree/gedcom',
+            params: { treeId: tree, mode: 'photos' },
+          }}
+          label="Import tree from photos"
+          variant="secondary"
+        />
+      )}
       <ActionLink
         href={{ pathname: '/collaboration', params: { treeId: tree } }}
         label="Tree collaboration"

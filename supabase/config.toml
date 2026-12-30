@@ -54,3 +54,6 @@ static_files = ["./functions/family-book-worker/fonts/*.ttf"]
 
 [edge_runtime]
 policy = "per_worker"
+
+[functions.photo-tree-import]
+verify_jwt = false
