@@ -101,10 +101,14 @@ test('placement of more than 100 people has separate cards and culls offscreen n
   const positions = [...layout.positions.values()];
   assert.equal(positions.length, 128);
   assert.equal(layout.lines.length, 127);
-  assert.ok(
-    layout.width < 2000,
-    'large generations wrap into a compact canvas',
-  );
+  for (const id of ids.slice(1)) {
+    const parent = layout.positions.get(
+      String(Math.floor((Number(id) - 1) / 3)),
+    )!;
+    const child = layout.positions.get(id)!;
+    assert.equal(child.generation, parent.generation + 1);
+    assert.ok(child.y < parent.y, 'children appear above their parents');
+  }
   assert.ok(
     positions.every((a, index) =>
       positions.slice(index + 1).every((b) => !overlaps(a, b)),
@@ -115,6 +119,53 @@ test('placement of more than 100 people has separate cards and culls offscreen n
     viewBounds({ width: 390, height: 440 }, { x: 0, y: 0, scale: 1 }),
   );
   assert.ok(visible.length < positions.length / 2);
+});
+
+test('a cycle does not flatten subsequent generations', () => {
+  const graph = indexTree(people('A', 'B', 'C', 'D'), [
+    edge('A', 'B'),
+    edge('B', 'A'),
+    edge('B', 'C'),
+    edge('C', 'D'),
+  ]);
+  const layout = layoutTree(graph, new Set(graph.byId.keys()));
+  assert.equal(layout.positions.get('C')!.generation, 2);
+  assert.equal(layout.positions.get('D')!.generation, 3);
+  assert.equal(layout.lines.length, 4);
+});
+
+test('a partner is not visually treated as an unrecorded parent', () => {
+  const graph = indexTree(people('A', 'B', 'C'), [
+    partner('A', 'B'),
+    edge('A', 'C'),
+  ]);
+  const layout = layoutTree(graph, new Set(graph.byId.keys()));
+  assert.notEqual(
+    layout.positions.get('A')!.coupleUnitId,
+    layout.positions.get('B')!.coupleUnitId,
+  );
+  assert.ok(
+    layout.woodenLimbs.some(
+      (limb) =>
+        limb.memberIds.includes('A') &&
+        limb.memberIds.includes('C') &&
+        !limb.memberIds.includes('B'),
+    ),
+  );
+});
+
+test('wide connected trees retain their full bounds when an isolated person is present', () => {
+  const children = Array.from({ length: 20 }, (_, i) => `child${i}`);
+  const graph = indexTree(
+    people('root', 'isolated', ...children),
+    children.map((id) => edge('root', id)),
+  );
+  const layout = layoutTree(graph, new Set(graph.byId.keys()));
+  assert.ok(
+    [...layout.positions.values()].every(
+      (node) => node.x + node.width <= layout.width,
+    ),
+  );
 });
 
 test('an 89-person root generation wraps into navigable rows', () => {

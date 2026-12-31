@@ -211,8 +211,45 @@ export function visiblePeople(
 
 function generations(tree: TreeIndex) {
   const rank = new Map<string, number>();
+  // Ignore only edges inside ancestry cycles for ranking. Their connections are
+  // still drawn, while descendants of legacy cyclic data remain rankable.
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const stack: string[] = [];
+  const onStack = new Set<string>();
+  const component = new Map<string, number>();
+  let nextIndex = 0;
+  let nextComponent = 0;
+  function visit(id: string) {
+    index.set(id, nextIndex);
+    low.set(id, nextIndex++);
+    stack.push(id);
+    onStack.add(id);
+    for (const child of tree.children.get(id) ?? []) {
+      if (!index.has(child)) {
+        visit(child);
+        low.set(id, Math.min(low.get(id)!, low.get(child)!));
+      } else if (onStack.has(child)) {
+        low.set(id, Math.min(low.get(id)!, index.get(child)!));
+      }
+    }
+    if (low.get(id) === index.get(id)) {
+      let member: string;
+      do {
+        member = stack.pop()!;
+        onStack.delete(member);
+        component.set(member, nextComponent);
+      } while (member !== id);
+      nextComponent++;
+    }
+  }
+  for (const id of tree.byId.keys()) if (!index.has(id)) visit(id);
+  const rankingParents = (id: string) =>
+    [...(tree.parents.get(id) ?? [])].filter(
+      (parent) => component.get(parent) !== component.get(id),
+    );
   const inDegree = new Map(
-    [...tree.byId.keys()].map((id) => [id, tree.parents.get(id)?.size ?? 0]),
+    [...tree.byId.keys()].map((id) => [id, rankingParents(id).length]),
   );
   const queue = [...inDegree]
     .filter(([, count]) => count === 0)
@@ -222,6 +259,7 @@ function generations(tree: TreeIndex) {
     const current = rank.get(id) ?? 1;
     rank.set(id, current);
     for (const child of tree.children.get(id) ?? []) {
+      if (component.get(id) === component.get(child)) continue;
       rank.set(child, Math.max(rank.get(child) ?? 1, current + 1));
       const remaining = (inDegree.get(child) ?? 0) - 1;
       inDegree.set(child, remaining);
@@ -547,7 +585,15 @@ export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
       const candidateLinks = (partnerLinksByPerson.get(person.id) ?? []).filter(
         (link) => {
           const other = link.a === person.id ? link.b : link.a;
-          return !paired.has(other);
+          if (paired.has(other)) return false;
+          const ownChildren = tree.children.get(person.id) ?? new Set<string>();
+          const partnerChildren = tree.children.get(other) ?? new Set<string>();
+          // A shared plaque has one branch origin. Only use it when that
+          // origin accurately represents both recorded parents of each child.
+          return (
+            [...ownChildren].every((id) => partnerChildren.has(id)) &&
+            [...partnerChildren].every((id) => ownChildren.has(id))
+          );
         },
       );
 
@@ -782,8 +828,10 @@ export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
   const naturalTreeSpan = treeRoots.length
     ? forestCursor - majorBranchGap + margin
     : 0;
-  const needsCompactWrap =
-    !treeRoots.length || naturalTreeSpan > maxCanvasWidth;
+  // Wrapping a connected generation into multiple rows separates parents from
+  // their children and makes unrelated limbs cross. Keep each lineage in its
+  // own horizontal span; the canvas already supports panning and zooming.
+  const needsCompactWrap = !treeRoots.length;
 
   let diagramWidth = 0;
   let diagramHeight = 0;
@@ -896,7 +944,7 @@ export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
         maxRight = Math.max(maxRight, cursorX - siblingUnitGap);
         lowestCardBottom = Math.max(lowestCardBottom, iso.y + iso.height);
       }
-      diagramWidth = Math.min(maxCanvasWidth, Math.ceil(maxRight + margin));
+      diagramWidth = Math.ceil(maxRight + margin);
     }
 
     diagramHeight = Math.ceil(lowestCardBottom + trunkReserve + margin);
