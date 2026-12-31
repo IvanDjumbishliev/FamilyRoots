@@ -51,9 +51,14 @@ export function WelcomeScreen() {
     if (!archive.repository || !treeId) return undefined;
     const items = await archive.repository.items(treeId);
     const item = items.find((entry) => entry.thumbnail_path);
-    return item?.thumbnail_path
-      ? { item, url: await archive.repository.signed(item.thumbnail_path) }
-      : undefined;
+    if (!item?.thumbnail_path) return undefined;
+    const fullItem = await archive.repository.item(item.id);
+    return {
+      item,
+      url: await archive.repository.signed(
+        fullItem.preview_path ?? item.thumbnail_path,
+      ),
+    };
   }, [archive.repository, treeId]);
   const photo = usePeopleQuery(readArchive);
   const refreshPhoto = photo.reload;
@@ -182,7 +187,7 @@ export function WelcomeScreen() {
           }}
         >
           <View
-            style={{ flex: desktop ? 1.6 : undefined, minWidth: 0, gap: 18 }}
+            style={{ flex: desktop ? 1.15 : undefined, minWidth: 0, gap: 18 }}
           >
             <View
               style={{
@@ -193,7 +198,11 @@ export function WelcomeScreen() {
               }}
             >
               <View style={{ flex: 1, gap: 3 }}>
-                <Type variant="heading" accessibilityRole="header">
+                <Type
+                  variant="display"
+                  accessibilityRole="header"
+                  style={{ fontSize: 29, lineHeight: 36 }}
+                >
                   Your family tree
                 </Type>
                 <Type variant="detail" tone="muted">
@@ -233,7 +242,11 @@ export function WelcomeScreen() {
                   alignItems: 'center',
                 }}
               >
-                <Type variant="heading" accessibilityRole="header">
+                <Type
+                  variant="display"
+                  accessibilityRole="header"
+                  style={{ fontSize: 29, lineHeight: 36 }}
+                >
                   Family timeline
                 </Type>
                 <ActionLink
@@ -254,7 +267,7 @@ export function WelcomeScreen() {
                     <View
                       style={{
                         borderLeftWidth: 2,
-                        borderColor: c.accent,
+                        borderColor: c.primary,
                         paddingLeft: 18,
                         paddingBottom: 14,
                         flex: 1,
@@ -281,8 +294,12 @@ export function WelcomeScreen() {
                   justifyContent: 'space-between',
                 }}
               >
-                <Type variant="heading" accessibilityRole="header">
-                  From the archive
+                <Type
+                  variant="display"
+                  accessibilityRole="header"
+                  style={{ fontSize: 29, lineHeight: 36 }}
+                >
+                  A family memory
                 </Type>
                 <ActionLink
                   href="/family-archive"
@@ -315,12 +332,17 @@ export function WelcomeScreen() {
                       source={{ uri: photo.data.url }}
                       style={{
                         width: '100%',
-                        height: 210,
+                        height: desktop ? 340 : 260,
                         backgroundColor: c.subtle,
                       }}
                       resizeMode="cover"
                     />
-                    <Type variant="label">{photo.data.item.title}</Type>
+                    <Type
+                      variant="display"
+                      style={{ fontSize: 28, lineHeight: 34 }}
+                    >
+                      {photo.data.item.title}
+                    </Type>
                     {photo.data.item.description && (
                       <Type tone="muted" numberOfLines={2}>
                         {photo.data.item.description}
