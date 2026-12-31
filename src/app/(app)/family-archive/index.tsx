@@ -1,15 +1,18 @@
 import { useLocalSearchParams } from 'expo-router';
-import { Image } from 'react-native';
 
 import { ActionLink } from '@/components/ActionLink';
 import { Card } from '@/components/Card';
-import { PageHeading } from '@/components/PageHeading';
+import { HeirloomHeading } from '@/features/foundation/FamilyIllustration';
 import { Screen } from '@/components/Screen';
 import { State } from '@/components/State';
 import { Type } from '@/components/Type';
 import { useFamily } from '@/features/family/useFamily';
 
-import { ArchiveDirectory } from '@/features/archive/ArchiveDirectory';
+import {
+  ArchiveDirectory,
+  ArchiveGallery,
+  ArchiveMat,
+} from '@/features/archive/ArchiveDirectory';
 import { useArchive } from '@/features/archive/useArchive';
 import { isRecordId } from '@/services/peopleRepository';
 
@@ -29,34 +32,37 @@ function DemoArchive() {
 
   return (
     <Screen>
-      <PageHeading
+      <HeirloomHeading
         title="Family Archive"
         description="Photos, documents, and recordings you’ve added."
-      />
-      <ActionLink
-        href="/family-archive/upload"
-        icon="upload"
-        label="Upload Memory"
+        action={
+          <ActionLink
+            href="/family-archive/upload"
+            icon="upload"
+            label="Upload Memory"
+          />
+        }
       />
       {snapshot.memories.length ? (
-        snapshot.memories.map((memory) => (
-          <Card key={memory.id}>
-            <Type variant="heading" accessibilityRole="header">
-              {memory.name}
-            </Type>
-            <Type variant="detail" tone="muted">
-              {memory.mimeType}
-            </Type>
-            {memory.mimeType.startsWith('image/') && (
-              <Image
-                source={{ uri: memory.uri }}
-                resizeMode="contain"
-                accessibilityLabel={memory.name}
-                style={{ width: '100%', height: 180 }}
-              />
-            )}
-          </Card>
-        ))
+        <ArchiveGallery>
+          {snapshot.memories.map((memory) => (
+            <ArchiveMat
+              key={memory.id}
+              uri={
+                memory.mimeType.startsWith('image/') ? memory.uri : undefined
+              }
+              imageLabel={memory.name}
+              contain
+            >
+              <Type variant="heading" accessibilityRole="header">
+                {memory.name}
+              </Type>
+              <Type variant="detail" tone="muted">
+                {memory.mimeType}
+              </Type>
+            </ArchiveMat>
+          ))}
+        </ArchiveGallery>
       ) : (
         <Card>
           <State

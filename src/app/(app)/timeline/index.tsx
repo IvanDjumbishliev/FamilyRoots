@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 
-import { PageHeading } from '@/components/PageHeading';
+import { HeirloomHeading } from '@/features/foundation/FamilyIllustration';
 import { Screen } from '@/components/Screen';
 import { useFamily } from '@/features/family/useFamily';
 import {
@@ -66,7 +66,7 @@ function DemoTimeline() {
   ];
   return (
     <Screen>
-      <PageHeading
+      <HeirloomHeading
         title="Family History Timeline"
         description="Connect Supabase and sign in to create or edit a shared timeline."
       />

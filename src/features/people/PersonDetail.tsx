@@ -9,10 +9,12 @@ import { Card } from '@/components/Card';
 import { Dialog } from '@/components/Dialog';
 import { ErrorState } from '@/components/ErrorState';
 import { LoadingState } from '@/components/LoadingState';
-import { PageHeading } from '@/components/PageHeading';
 import { Screen } from '@/components/Screen';
 import { TextField } from '@/components/TextField';
 import { Type } from '@/components/Type';
+import { BranchEngraving } from '@/features/foundation/FamilyIllustration';
+import { useLayout } from '@/hooks/useLayout';
+import { useTheme } from '@/hooks/useTheme';
 import { MemoryFileField } from '@/features/family/MemoryFileField';
 import type { MemoryFile } from '@/features/family/memoryFile';
 import { CollaborationThread } from '@/features/collaboration/Thread';
@@ -95,6 +97,9 @@ function Profile({
   addRelative?: boolean;
   clearAddRelative: () => void;
 }) {
+  const { theme } = useTheme();
+  const { tablet } = useLayout();
+  const { spacing, colors, borders, typography } = theme;
   const read = useCallback(
     () => repository.details(person),
     [repository, person],
@@ -133,7 +138,6 @@ function Profile({
     ['Death place', person.death_place],
     ['Occupation', person.occupation],
     ['Nationality', person.nationality],
-    ['Biography', person.biography],
     ['Notes', person.notes],
   ];
   const status = livingOptions.find(
@@ -146,228 +150,370 @@ function Profile({
 
   return (
     <>
-      <Card style={{ padding: 22, overflow: 'hidden' }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18 }}>
-          {details.data?.photoUri && !photoError && (
-            <Image
-              source={{ uri: details.data.photoUri }}
-              accessibilityLabel={`Photograph of ${person.display_name}`}
-              resizeMode="cover"
-              style={{
-                width: 104,
-                height: 124,
-                borderRadius: 16,
-                backgroundColor: '#e8e2d5',
-              }}
-              onError={() => setPhotoError(true)}
-            />
-          )}
-          {(!details.data?.photoUri || photoError) && (
+      <Card
+        style={{
+          padding: tablet ? spacing.xl : spacing.md,
+          overflow: 'hidden',
+        }}
+      >
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            right: 0,
+            top: 0,
+            width: 190,
+            height: 130,
+            opacity: 0.18,
+          }}
+        >
+          <BranchEngraving color={colors.primary} />
+        </View>
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: spacing.lg,
+          }}
+        >
+          <View
+            style={{
+              width: tablet ? 140 : 104,
+              aspectRatio: 0.8,
+              borderRadius: 100,
+              borderColor: colors.accent,
+              borderWidth: borders.width,
+              padding: spacing.xs,
+            }}
+          >
             <View
               style={{
-                width: 104,
-                height: 124,
-                borderRadius: 16,
-                backgroundColor: '#e8e2d5',
+                flex: 1,
+                overflow: 'hidden',
+                borderRadius: 100,
+                borderColor: colors.border,
+                borderWidth: borders.width,
+                backgroundColor: colors.subtle,
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              <Type variant="title" style={{ color: '#66766b' }}>
-                {person.display_name.trim().charAt(0).toLocaleUpperCase()}
-              </Type>
+              {details.data?.photoUri && !photoError ? (
+                <Image
+                  source={{ uri: details.data.photoUri }}
+                  accessibilityLabel={`Photograph of ${person.display_name}`}
+                  resizeMode="cover"
+                  style={{ width: '100%', height: '100%' }}
+                  onError={() => setPhotoError(true)}
+                />
+              ) : (
+                <Type variant="display" tone="muted">
+                  {person.display_name.trim().charAt(0).toLocaleUpperCase()}
+                </Type>
+              )}
             </View>
-          )}
-          <View style={{ flex: 1, gap: 5 }}>
+          </View>
+          <View
+            style={{
+              flexGrow: 1,
+              flexShrink: 1,
+              flexBasis: 148,
+              minWidth: 0,
+              gap: spacing.sm,
+            }}
+          >
             <Type variant="detail" tone="muted">
-              FAMILY MEMBER
+              Family member
             </Type>
-            <PageHeading
-              title={person.display_name}
-              description={lifeDates || `${status} · ${verification}`}
-            />
-            <Type variant="detail" tone="muted">
-              {status} · {verification}
-              {person.archived_at
-                ? ' · Archived'
-                : person.is_draft
-                  ? ' · Draft'
-                  : ''}
+            <Type
+              variant="display"
+              accessibilityRole="header"
+              aria-level={1}
+              style={
+                tablet
+                  ? undefined
+                  : {
+                      fontSize: typography.title.fontSize,
+                      lineHeight: typography.title.lineHeight,
+                    }
+              }
+            >
+              {person.display_name}
             </Type>
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                gap: spacing.xs,
+              }}
+            >
+              {[
+                lifeDates,
+                status,
+                verification,
+                person.archived_at
+                  ? 'Archived'
+                  : person.is_draft
+                    ? 'Draft'
+                    : undefined,
+              ]
+                .filter(Boolean)
+                .map((label, index) => (
+                  <Type
+                    key={label}
+                    variant="detail"
+                    tone={lifeDates && index === 0 ? 'accent' : 'muted'}
+                    style={{
+                      backgroundColor: colors.subtle,
+                      borderColor: colors.border,
+                      borderWidth: borders.width,
+                      borderRadius: borders.card,
+                      paddingVertical: spacing.xs,
+                      paddingHorizontal: spacing.sm,
+                    }}
+                  >
+                    {label}
+                  </Type>
+                ))}
+            </View>
           </View>
         </View>
       </Card>
-      <Card>
-        <Type variant="heading">Life details</Type>
-        {(details.data?.photoUnavailable || photoError) && (
-          <ErrorState
-            message="Couldn’t load the photograph."
-            onRetry={() => {
-              setPhotoError(false);
-              details.reload();
-            }}
-          />
-        )}
-        {fields
-          .filter(([, value]) => Boolean(value))
-          .map(([label, value]) => (
-            <View key={label} style={{ gap: 3 }}>
-              <Type variant="label" tone="muted">
-                {label}
-              </Type>
-              <Type>{value}</Type>
+      <View
+        style={{
+          flexDirection: tablet ? 'row' : 'column',
+          alignItems: 'stretch',
+          gap: spacing.md,
+        }}
+      >
+        <View
+          style={{ flex: tablet ? 1 : undefined, minWidth: 0, gap: spacing.md }}
+        >
+          <Card>
+            <Type variant="heading">Life details</Type>
+            {(details.data?.photoUnavailable || photoError) && (
+              <ErrorState
+                message="Couldn’t load the photograph."
+                onRetry={() => {
+                  setPhotoError(false);
+                  details.reload();
+                }}
+              />
+            )}
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                gap: spacing.md,
+              }}
+            >
+              {fields
+                .filter(([, value]) => Boolean(value))
+                .map(([label, value]) => (
+                  <View
+                    key={label}
+                    style={{
+                      flexGrow: 1,
+                      flexBasis: '45%',
+                      minWidth: 0,
+                      gap: spacing.xs,
+                      borderTopColor: colors.border,
+                      borderTopWidth: borders.width,
+                      paddingTop: spacing.sm,
+                    }}
+                  >
+                    <Type variant="label" tone="muted">
+                      {label}
+                    </Type>
+                    <Type>{value}</Type>
+                  </View>
+                ))}
             </View>
-          ))}
-        {editable && (
-          <ActionLink
-            href={{
-              pathname: '/family-tree/[personId]/edit',
-              params: { personId: person.id },
-            }}
-            label="Edit person"
-          />
-        )}
-        {canEdit && (
-          <Button
-            label={person.archived_at ? 'Restore person' : 'Archive person'}
-            variant="secondary"
-            onPress={() => setConfirm(true)}
-          />
-        )}
-        {request.error && (
-          <ErrorState
-            message="Couldn’t change archive status. Reload the person and try again."
-            onRetry={reload}
-          />
-        )}
-      </Card>
-
-      {editable && (
-        <Card>
-          <ReviewProposal
-            treeId={person.tree_id}
-            target="people"
-            id={person.id}
-          />
-        </Card>
-      )}
-      <CollaborationThread
-        treeId={person.tree_id}
-        target="person_id"
-        id={person.id}
-        canEdit={editable}
-      />
-
-      <PersonRelationships
-        personId={person.id}
-        treeId={person.tree_id}
-        canEdit={editable}
-        addRelative={addRelative}
-        clearAddRelative={clearAddRelative}
-      />
-
-      {editable && (
-        <PhotoForm
-          onSave={async (file) => {
-            await repository.attachPhoto(person, {
-              name: file.name,
-              mimeType: file.mimeType,
-              bytes: await file.getBytes(),
-            });
-            setPhotoError(false);
-            reload();
-          }}
-        />
-      )}
-
-      <Card>
-        <Type variant="heading">Sources</Type>
-        {details.error ? (
-          <ErrorState message={details.error} onRetry={details.reload} />
-        ) : !details.data ? (
-          <LoadingState label="Loading sources…" />
-        ) : details.data.sources.length ? (
-          details.data.sources.map((citation) => (
-            <View key={citation.id} style={{ gap: 4 }}>
-              <Type variant="label">{citation.sources?.title}</Type>
-              {citation.sources?.reference_url && (
-                <Type tone="muted">{citation.sources.reference_url}</Type>
-              )}
-              {citation.locator && <Type tone="muted">{citation.locator}</Type>}
-              {citation.sources && (
-                <>
-                  <Button
-                    label={
-                      sourceDiscussion === citation.source_id
-                        ? 'Hide source discussion'
-                        : `Discuss ${citation.sources.title}`
-                    }
-                    variant="quiet"
-                    onPress={() =>
-                      setSourceDiscussion(
-                        sourceDiscussion === citation.source_id
-                          ? undefined
-                          : citation.source_id,
-                      )
-                    }
-                  />
-                  {sourceDiscussion === citation.source_id && (
-                    <CollaborationThread
-                      treeId={person.tree_id}
-                      target="source_id"
-                      id={citation.source_id}
-                      canEdit={editable}
-                    />
-                  )}
-                </>
-              )}
-            </View>
-          ))
-        ) : (
-          <Type tone="muted">No sources attached.</Type>
-        )}
-        {editable && (
-          <SourceForm
-            onSave={async (values) => {
-              await repository.addSource(person, values);
-              details.reload();
-            }}
-          />
-        )}
-      </Card>
-
-      <Card>
-        <Type variant="heading">Recent edits</Type>
-        {details.data?.activity.length ? (
-          details.data.activity.map((entry) => (
-            <View key={entry.id} style={{ gap: 4 }}>
-              <Type variant="label">
-                {entry.operation === 'insert'
-                  ? 'Person created'
-                  : entry.changed_fields.includes('archived_at')
-                    ? 'Archive status changed'
-                    : 'Profile updated'}
-              </Type>
-              {entry.changed_fields.length > 0 && (
-                <Type variant="detail" tone="muted">
-                  {entry.changed_fields
-                    .map((field) => field.replaceAll('_', ' '))
-                    .join(', ')}
+            {person.biography && (
+              <View
+                style={{
+                  borderLeftWidth: spacing.xs,
+                  borderColor: colors.accent,
+                  padding: spacing.md,
+                  backgroundColor: colors.subtle,
+                  gap: spacing.xs,
+                }}
+              >
+                <Type variant="label" tone="accent">
+                  Biography
                 </Type>
-              )}
-              <Type variant="detail" tone="muted">
-                {new Date(entry.created_at).toLocaleString()}
+                <Type style={{ fontFamily: typography.display.fontFamily }}>
+                  {person.biography}
+                </Type>
+              </View>
+            )}
+            {editable && (
+              <ActionLink
+                href={{
+                  pathname: '/family-tree/[personId]/edit',
+                  params: { personId: person.id },
+                }}
+                label="Edit person"
+              />
+            )}
+            {canEdit && (
+              <Button
+                label={person.archived_at ? 'Restore person' : 'Archive person'}
+                variant="secondary"
+                onPress={() => setConfirm(true)}
+              />
+            )}
+            {request.error && (
+              <ErrorState
+                message="Couldn’t change archive status. Reload the person and try again."
+                onRetry={reload}
+              />
+            )}
+          </Card>
+
+          <Card>
+            <Type variant="heading">Sources</Type>
+            {details.error ? (
+              <ErrorState message={details.error} onRetry={details.reload} />
+            ) : !details.data ? (
+              <LoadingState label="Loading sources…" />
+            ) : details.data.sources.length ? (
+              details.data.sources.map((citation) => (
+                <View
+                  key={citation.id}
+                  style={{
+                    gap: spacing.xs,
+                    padding: spacing.md,
+                    backgroundColor: colors.subtle,
+                    borderLeftWidth: borders.width,
+                    borderColor: colors.accent,
+                  }}
+                >
+                  <Type variant="label">{citation.sources?.title}</Type>
+                  {citation.sources?.reference_url && (
+                    <Type tone="muted">{citation.sources.reference_url}</Type>
+                  )}
+                  {citation.locator && (
+                    <Type tone="muted">{citation.locator}</Type>
+                  )}
+                  {citation.sources && (
+                    <>
+                      <Button
+                        label={
+                          sourceDiscussion === citation.source_id
+                            ? 'Hide source discussion'
+                            : `Discuss ${citation.sources.title}`
+                        }
+                        variant="quiet"
+                        onPress={() =>
+                          setSourceDiscussion(
+                            sourceDiscussion === citation.source_id
+                              ? undefined
+                              : citation.source_id,
+                          )
+                        }
+                      />
+                      {sourceDiscussion === citation.source_id && (
+                        <CollaborationThread
+                          treeId={person.tree_id}
+                          target="source_id"
+                          id={citation.source_id}
+                          canEdit={editable}
+                        />
+                      )}
+                    </>
+                  )}
+                </View>
+              ))
+            ) : (
+              <Type tone="muted">No sources attached.</Type>
+            )}
+            {editable && (
+              <SourceForm
+                onSave={async (values) => {
+                  await repository.addSource(person, values);
+                  details.reload();
+                }}
+              />
+            )}
+          </Card>
+        </View>
+        <View
+          style={{ flex: tablet ? 1 : undefined, minWidth: 0, gap: spacing.md }}
+        >
+          {editable && (
+            <Card>
+              <ReviewProposal
+                treeId={person.tree_id}
+                target="people"
+                id={person.id}
+              />
+            </Card>
+          )}
+          <CollaborationThread
+            treeId={person.tree_id}
+            target="person_id"
+            id={person.id}
+            canEdit={editable}
+          />
+
+          <PersonRelationships
+            personId={person.id}
+            treeId={person.tree_id}
+            canEdit={editable}
+            addRelative={addRelative}
+            clearAddRelative={clearAddRelative}
+          />
+
+          {editable && (
+            <PhotoForm
+              onSave={async (file) => {
+                await repository.attachPhoto(person, {
+                  name: file.name,
+                  mimeType: file.mimeType,
+                  bytes: await file.getBytes(),
+                });
+                setPhotoError(false);
+                reload();
+              }}
+            />
+          )}
+
+          <Card>
+            <Type variant="heading">Recent edits</Type>
+            {details.data?.activity.length ? (
+              details.data.activity.map((entry) => (
+                <View key={entry.id} style={{ gap: 4 }}>
+                  <Type variant="label">
+                    {entry.operation === 'insert'
+                      ? 'Person created'
+                      : entry.changed_fields.includes('archived_at')
+                        ? 'Archive status changed'
+                        : 'Profile updated'}
+                  </Type>
+                  {entry.changed_fields.length > 0 && (
+                    <Type variant="detail" tone="muted">
+                      {entry.changed_fields
+                        .map((field) => field.replaceAll('_', ' '))
+                        .join(', ')}
+                    </Type>
+                  )}
+                  <Type variant="detail" tone="muted">
+                    {new Date(entry.created_at).toLocaleString()}
+                  </Type>
+                </View>
+              ))
+            ) : (
+              <Type tone="muted">
+                {details.data
+                  ? 'No profile edits recorded yet.'
+                  : 'Edit history loads with the profile.'}
               </Type>
-            </View>
-          ))
-        ) : (
-          <Type tone="muted">
-            {details.data
-              ? 'No profile edits recorded yet.'
-              : 'Edit history loads with the profile.'}
-          </Type>
-        )}
-      </Card>
+            )}
+          </Card>
+        </View>
+      </View>
 
       <Dialog
         open={confirm}

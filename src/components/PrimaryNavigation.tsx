@@ -4,9 +4,10 @@ import { Platform, View, type PressableProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Icon, type IconName } from '@/components/Icon';
+import { LinkPressable } from '@/components/LinkPressable';
+import { LivingCanopy } from '@/components/LivingCanopy';
 import { Type } from '@/components/Type';
 import { Wordmark } from '@/components/Wordmark';
-import { LinkPressable } from '@/components/LinkPressable';
 import { useTheme } from '@/hooks/useTheme';
 
 const destinations = [
@@ -46,12 +47,15 @@ function NavigationItem({
   active,
   onFocus,
   onBlur,
+  onHoverIn,
+  onHoverOut,
   ...props
 }: ItemProps) {
   const {
-    theme: { colors },
+    theme: { colors, botanical },
   } = useTheme();
   const [focus, setFocus] = useState(false);
+  const [hovered, setHovered] = useState(false);
   return (
     <LinkPressable
       {...props}
@@ -67,18 +71,36 @@ function NavigationItem({
         setFocus(false);
         onBlur?.(event);
       }}
+      onHoverIn={(event) => {
+        setHovered(true);
+        onHoverIn?.(event);
+      }}
+      onHoverOut={(event) => {
+        setHovered(false);
+        onHoverOut?.(event);
+      }}
       style={({ pressed }) => ({
         flex: sidebar ? undefined : 1,
         minWidth: 0,
-        minHeight: sidebar ? 48 : 58,
+        minHeight: sidebar ? 46 : 58,
         flexDirection: sidebar ? 'row' : 'column',
         alignItems: 'center',
         justifyContent: sidebar ? 'flex-start' : 'center',
         gap: sidebar ? 12 : 3,
-        paddingHorizontal: sidebar ? 12 : 0,
-        paddingVertical: 4,
-        borderRadius: 10,
-        backgroundColor: active || pressed ? colors.subtle : 'transparent',
+        paddingHorizontal: sidebar ? 14 : 2,
+        paddingVertical: 5,
+        borderRadius: 13,
+        borderLeftWidth: sidebar ? 3 : 0,
+        borderLeftColor: sidebar
+          ? active
+            ? botanical.sapGold
+            : 'transparent'
+          : undefined,
+        backgroundColor: active
+          ? botanical.leafTint
+          : pressed || hovered
+            ? colors.subtle
+            : 'transparent',
         outlineStyle: focus ? 'solid' : undefined,
         outlineWidth: focus ? 2 : undefined,
         outlineColor: focus ? colors.focus : undefined,
@@ -94,9 +116,10 @@ function NavigationItem({
         variant="label"
         style={{
           color: active ? colors.primary : colors.muted,
+          fontWeight: active ? '700' : '500',
           ...(sidebar
             ? {}
-            : { fontSize: 10, lineHeight: 14, textAlign: 'center' }),
+            : { fontSize: 10.5, lineHeight: 14, textAlign: 'center' }),
         }}
       >
         {sidebar ? label : short}
@@ -116,10 +139,12 @@ export function PrimaryNavigation({ sidebar }: { sidebar: boolean }) {
       style={
         sidebar
           ? {
-              width: 222,
+              width: 234,
               backgroundColor: colors.surface,
               borderRightWidth: 1,
               borderColor: colors.border,
+              justifyContent: 'space-between',
+              overflow: 'hidden',
             }
           : {
               backgroundColor: colors.surface,
@@ -128,46 +153,64 @@ export function PrimaryNavigation({ sidebar }: { sidebar: boolean }) {
             }
       }
     >
-      {sidebar && (
-        <View
-          style={{ paddingHorizontal: 18, paddingTop: 24, paddingBottom: 30 }}
-        >
-          <Wordmark />
-        </View>
-      )}
-      <View
-        role={Platform.OS === 'web' ? 'navigation' : undefined}
-        accessibilityLabel="Main navigation"
-        style={{
-          flexDirection: sidebar ? 'column' : 'row',
-          paddingHorizontal: sidebar ? 12 : 4,
-          paddingVertical: 4,
-          gap: sidebar ? 6 : 1,
-        }}
-      >
-        {destinations.map(({ href, ...destination }) => {
-          const exact = pathname === href;
-          const active =
-            exact || (href !== '/' && pathname.startsWith(`${href}/`));
-          return (
-            <Link
-              key={href}
-              href={href}
-              push
-              asChild
-              onPress={(event) => {
-                if (exact) event.preventDefault();
-              }}
+      <View>
+        {sidebar && (
+          <View
+            style={{
+              paddingHorizontal: 18,
+              paddingTop: 24,
+              paddingBottom: 22,
+              gap: 4,
+              borderBottomWidth: 1,
+              borderColor: colors.border,
+              marginBottom: 10,
+            }}
+          >
+            <Wordmark />
+            <Type
+              variant="detail"
+              tone="muted"
+              style={{ fontSize: 12, paddingLeft: 2 }}
             >
-              <NavigationItem
-                {...destination}
-                active={active}
-                sidebar={sidebar}
-              />
-            </Link>
-          );
-        })}
+              Living family archive
+            </Type>
+          </View>
+        )}
+        <View
+          role={Platform.OS === 'web' ? 'navigation' : undefined}
+          accessibilityLabel="Main navigation"
+          style={{
+            flexDirection: sidebar ? 'column' : 'row',
+            paddingHorizontal: sidebar ? 12 : 4,
+            paddingVertical: 4,
+            gap: sidebar ? 5 : 2,
+          }}
+        >
+          {destinations.map(({ href, ...destination }) => {
+            const exact = pathname === href;
+            const active =
+              exact || (href !== '/' && pathname.startsWith(`${href}/`));
+            return (
+              <Link
+                key={href}
+                href={href}
+                push
+                asChild
+                onPress={(event) => {
+                  if (exact) event.preventDefault();
+                }}
+              >
+                <NavigationItem
+                  {...destination}
+                  active={active}
+                  sidebar={sidebar}
+                />
+              </Link>
+            );
+          })}
+        </View>
       </View>
+      {sidebar && <LivingCanopy variant="sidebar" />}
     </SafeAreaView>
   );
 }

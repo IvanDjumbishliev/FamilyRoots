@@ -1,4 +1,5 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, type ReactNode } from 'react';
+import { View } from 'react-native';
 
 import { Card } from '@/components/Card';
 import { ErrorState } from '@/components/ErrorState';
@@ -12,9 +13,11 @@ import { TreeExplorer } from './TreeExplorer';
 export function ConnectedTree({
   treeId,
   canEdit,
+  headerSlot,
 }: {
   treeId: string;
   canEdit: boolean;
+  headerSlot?: ReactNode;
 }) {
   const auth = useAuth();
   const client = auth.kind === 'ready' ? auth.client : undefined;
@@ -50,15 +53,19 @@ export function ConnectedTree({
   );
   if (query.error)
     return (
-      <Card>
-        <ErrorState message={query.error} onRetry={query.reload} />
-      </Card>
+      <View style={{ padding: 16 }}>
+        <Card>
+          <ErrorState message={query.error} onRetry={query.reload} />
+        </Card>
+      </View>
     );
   if (!query.data)
     return (
-      <Card>
-        <LoadingState label="Loading family tree…" />
-      </Card>
+      <View style={{ padding: 16 }}>
+        <Card>
+          <LoadingState label="Growing your family tree…" />
+        </Card>
+      </View>
     );
   return (
     <TreeExplorer
@@ -66,6 +73,7 @@ export function ConnectedTree({
       connections={query.data.connections}
       canEdit={canEdit}
       workspace
+      headerSlot={headerSlot}
     />
   );
 }

@@ -34,7 +34,7 @@ function Shell() {
         <Stack
           screenOptions={{
             headerShown: false,
-            animation: 'none',
+            animation: 'fade',
             contentStyle: { backgroundColor: theme.colors.background },
           }}
         />

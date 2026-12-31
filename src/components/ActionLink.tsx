@@ -5,7 +5,7 @@ import { Button } from '@/components/Button';
 
 type Props = Pick<
   ComponentProps<typeof Button>,
-  'label' | 'variant' | 'icon'
+  'label' | 'variant' | 'icon' | 'compact'
 > & {
   href: Href;
   dismissTo?: boolean;

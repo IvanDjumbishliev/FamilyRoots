@@ -1,4 +1,8 @@
-import { ConnectedBooks } from '@/features/books/ConnectedBooks';
+import {
+  BookShelf,
+  ChronicleVolume,
+  ConnectedBooks,
+} from '@/features/books/ConnectedBooks';
 import { useBooks } from '@/features/books/useBooks';
 import { useState } from 'react';
 
@@ -6,7 +10,10 @@ import { ActionLink } from '@/components/ActionLink';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { Dialog } from '@/components/Dialog';
-import { PageHeading } from '@/components/PageHeading';
+import {
+  HeirloomEntrance,
+  HeirloomHeading,
+} from '@/features/foundation/FamilyIllustration';
 import { Screen } from '@/components/Screen';
 import { State } from '@/components/State';
 import { Type } from '@/components/Type';
@@ -18,11 +25,13 @@ export default function BooksScreen() {
   if (!repository) return <DemoBooks />;
   return (
     <Screen>
-      <PageHeading
+      <HeirloomHeading
         title="My Books"
         description="Create, edit, and export a family history book."
+        action={
+          <ActionLink href="/my-books/create" icon="book" label="Create Book" />
+        }
       />
-      <ActionLink href="/my-books/create" icon="book" label="Create Book" />
       <ConnectedBooks repository={repository} />
     </Screen>
   );
@@ -34,26 +43,33 @@ function DemoBooks() {
 
   return (
     <Screen>
-      <PageHeading
+      <HeirloomHeading
         title="My Books"
         description="Family history book drafts and their outlines."
+        action={
+          <ActionLink href="/my-books/create" icon="book" label="Create Book" />
+        }
       />
-      <ActionLink href="/my-books/create" icon="book" label="Create Book" />
       {snapshot.books.length ? (
-        snapshot.books.map((book) => (
-          <Card key={book.id}>
-            <Type variant="heading" accessibilityRole="header">
-              {book.title}
-            </Type>
-            <Type tone="muted">Draft · {book.chapters.length} chapters</Type>
-            <Button
-              label="View outline"
-              accessibilityLabel={`View outline for ${book.title}`}
-              variant="secondary"
-              onPress={() => setPreview(book)}
-            />
-          </Card>
-        ))
+        <HeirloomEntrance>
+          <BookShelf>
+            {snapshot.books.map((book) => (
+              <ChronicleVolume
+                key={book.id}
+                title={book.title}
+                status="Draft"
+                metadata={`${book.chapters.length} ${book.chapters.length === 1 ? 'chapter' : 'chapters'}`}
+              >
+                <Button
+                  label="View outline"
+                  accessibilityLabel={`View outline for ${book.title}`}
+                  variant="secondary"
+                  onPress={() => setPreview(book)}
+                />
+              </ChronicleVolume>
+            ))}
+          </BookShelf>
+        </HeirloomEntrance>
       ) : (
         <Card>
           <State

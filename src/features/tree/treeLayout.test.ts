@@ -219,16 +219,52 @@ test('legacy cycles and suggested links stay renderable without becoming travers
   );
 });
 
-test('places ancestors below descendants and preserves line endpoints', () => {
-  const graph = indexTree(people('ancestor', 'child'), [
-    edge('ancestor', 'child'),
+test('places ancestors below descendants, builds organic tree boughs and partner unions', () => {
+  const graph = indexTree(people('mother', 'father', 'child'), [
+    edge('mother', 'child'),
+    edge('father', 'child'),
+    partner('mother', 'father'),
   ]);
-  const layout = layoutTree(graph, new Set(['ancestor', 'child']));
-  const ancestor = layout.positions.get('ancestor')!;
+  const layout = layoutTree(graph, new Set(['mother', 'father', 'child']));
+  const ancestor = layout.positions.get('mother')!;
   const child = layout.positions.get('child')!;
   assert.ok(ancestor.y > child.y);
   assert.ok(layout.rows[0][0].person.id === 'child');
-  const points = [...layout.lines[0].path.matchAll(/[ML](-?\d+),(-?\d+)/g)];
+  assert.equal(layout.unions.length, 1);
+  assert.ok(layout.trunk.boughs.length >= 2);
+  assert.ok(layout.canopy.length >= 2);
+  const parentLine = layout.lines.find(
+    (line) =>
+      line.connection.category === 'parent' &&
+      line.connection.parent === 'mother',
+  )!;
+  assert.ok(parentLine.organicPath.includes('C'));
+  const points = [
+    ...parentLine.path.matchAll(/[ML](-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g),
+  ];
   assert.equal(Number(points[0][2]), ancestor.y);
   assert.equal(Number(points.at(-1)![2]), child.y + child.height);
+});
+
+test('aligns married-in spouses without recorded parents to their partner generation', () => {
+  const graph = indexTree(
+    people('grandpa', 'grandma', 'son', 'marriedInWife', 'grandchild'),
+    [
+      edge('grandpa', 'son'),
+      edge('grandma', 'son'),
+      partner('grandpa', 'grandma'),
+      edge('son', 'grandchild'),
+      edge('marriedInWife', 'grandchild'),
+      partner('son', 'marriedInWife'),
+    ],
+  );
+  const layout = layoutTree(graph, new Set(graph.byId.keys()));
+  const son = layout.positions.get('son')!;
+  const wife = layout.positions.get('marriedInWife')!;
+  const grandpa = layout.positions.get('grandpa')!;
+  assert.equal(son.generation, 2);
+  assert.equal(wife.generation, 2);
+  assert.equal(son.y, wife.y);
+  assert.ok(grandpa.y > wife.y);
+  assert.equal(layout.unions.length, 2);
 });

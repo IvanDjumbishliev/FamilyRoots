@@ -7,7 +7,7 @@ export default function RootLayout() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <Stack screenOptions={{ headerShown: false, animation: 'none' }} />
+        <Stack screenOptions={{ headerShown: false, animation: 'fade' }} />
       </AuthProvider>
     </ThemeProvider>
   );

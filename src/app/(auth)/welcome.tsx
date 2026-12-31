@@ -13,7 +13,7 @@ export default function Welcome() {
   return (
     <AuthScreen
       title="Welcome to FamilyRoots AI"
-      description="Build a private family tree and keep the stories that go with it."
+      description="Trace your family tree and preserve its stories in a private space."
     >
       {auth.kind === 'invalid' && (
         <Type tone="danger">

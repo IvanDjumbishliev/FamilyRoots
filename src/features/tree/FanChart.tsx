@@ -1,17 +1,18 @@
 import { Link } from 'expo-router';
 import { View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Circle, G, Path, Text as SvgText } from 'react-native-svg';
 
+import { Button } from '@/components/Button';
 import { LinkPressable } from '@/components/LinkPressable';
 import { Type } from '@/components/Type';
 import { useTheme } from '@/hooks/useTheme';
 
 import type { TreeIndex } from './treeLayout';
 
-const size = 340;
+const size = 420;
 const center = size / 2;
-const innerRadius = 48;
-const ringWidth = 48;
+const innerRadius = 56;
+const ringWidth = 42;
 const maxGenerations = 4;
 
 function point(radius: number, angle: number) {
@@ -40,6 +41,7 @@ export function FanChart({
   onSelect: (id: string) => void;
 }) {
   const { theme } = useTheme();
+  const { colors, botanical } = theme;
   if (!focus) return null;
 
   const centerPerson = tree.byId.get(focus);
@@ -50,7 +52,10 @@ export function FanChart({
     start: number;
     end: number;
   }[] = [];
-  let frontier = [{ id: focus, start: -Math.PI / 2, end: Math.PI / 2 }];
+  // Top canopy fan (-195 deg to +15 deg -> centered pointing upward like a tree crown!)
+  const startSpan = -Math.PI * 1.06;
+  const endSpan = Math.PI * 0.06;
+  let frontier = [{ id: focus, start: startSpan, end: endSpan }];
   const visited = new Set([focus]);
 
   for (let generation = 1; generation <= maxGenerations; generation++) {
@@ -77,94 +82,208 @@ export function FanChart({
   }
 
   return (
-    <View style={{ alignItems: 'center', gap: 12 }}>
-      <Svg
-        width="100%"
-        height={size}
-        viewBox={`0 0 ${size} ${size}`}
-        accessibilityLabel="Ancestor fan chart"
-      >
-        {wedges.map((wedge) => {
-          const inner = innerRadius + (wedge.generation - 1) * ringWidth;
-          const outer = inner + ringWidth - 3;
-          return (
-            <Path
-              key={wedge.id}
-              d={sectorPath(
-                inner,
-                outer,
-                wedge.start + 0.015,
-                wedge.end - 0.015,
-              )}
-              fill={
-                wedge.generation % 2
-                  ? theme.colors.primary
-                  : theme.colors.accent
-              }
-              fillOpacity={0.16 + wedge.generation * 0.06}
-              stroke={theme.colors.surface}
-              strokeWidth={2}
-            />
-          );
-        })}
-        <Path
-          d={`M ${center} ${center - innerRadius + 5} A ${innerRadius - 5} ${innerRadius - 5} 0 1 1 ${center - 0.1} ${center - innerRadius + 5}`}
-          fill="none"
-          stroke={theme.colors.primary}
-          strokeWidth={2}
-        />
-      </Svg>
+    <View style={{ alignItems: 'center', gap: 16 }}>
       <View
         style={{
-          position: 'absolute',
-          top: center - 25,
-          width: 90,
+          width: '100%',
+          maxWidth: 440,
           alignItems: 'center',
+          justifyContent: 'center',
+          position: 'relative',
         }}
       >
-        <Type variant="label" numberOfLines={2} style={{ textAlign: 'center' }}>
-          {centerPerson.name}
-        </Type>
+        <Svg
+          width="100%"
+          height={size}
+          viewBox={`0 0 ${size} ${size}`}
+          accessibilityLabel="Ancestor tree-ring fan chart"
+        >
+          {/* Decorative concentric oak tree-ring grain */}
+          {[1, 2, 3, 4].map((ring) => (
+            <Circle
+              key={`grain-${ring}`}
+              cx={center}
+              cy={center + 34}
+              r={innerRadius + ring * ringWidth - 2}
+              fill="none"
+              stroke={botanical.barkLight}
+              strokeDasharray="3 6"
+              strokeWidth={1}
+              opacity={0.25}
+            />
+          ))}
+
+          {/* Supporting oak trunk base under the heartwood center */}
+          <Path
+            d={`M ${center - 14} ${center + 72} C ${center - 16} ${center + 108}, ${center - 28} ${center + 134}, ${center - 62} ${center + 152} L ${center + 62} ${center + 152} C ${center + 28} ${center + 134}, ${center + 16} ${center + 108}, ${center + 14} ${center + 72} Z`}
+            fill={botanical.barkMid}
+            opacity={0.85}
+          />
+          <Path
+            d={`M ${center - 3} ${center + 78} C ${center - 4} ${center + 108}, ${center - 8} ${center + 130}, ${center - 20} ${center + 148} M ${center + 5} ${center + 78} C ${center + 6} ${center + 108}, ${center + 12} ${center + 130}, ${center + 24} ${center + 148}`}
+            stroke={botanical.barkLight}
+            strokeWidth={1.6}
+            fill="none"
+            opacity={0.65}
+          />
+
+          <G transform="translate(0 34)">
+            {wedges.map((wedge) => {
+              const inner = innerRadius + (wedge.generation - 1) * ringWidth;
+              const outer = inner + ringWidth - 3;
+              const midAngle = (wedge.start + wedge.end) / 2;
+              const midRadius = (inner + outer) / 2;
+              const labelPt = point(midRadius, midAngle);
+              const person = tree.byId.get(wedge.id);
+              const ringFill =
+                wedge.generation === 1
+                  ? botanical.barkMid
+                  : wedge.generation === 2
+                    ? botanical.leafDeep
+                    : wedge.generation === 3
+                      ? botanical.leafMid
+                      : botanical.leafBright;
+              const firstToken = person?.name.trim().split(/\s+/)[0] ?? '';
+              const shortName =
+                firstToken.length > 10
+                  ? `${firstToken.slice(0, 9)}…`
+                  : firstToken;
+
+              return (
+                <G key={wedge.id}>
+                  <Path
+                    d={sectorPath(
+                      inner,
+                      outer,
+                      wedge.start + 0.016,
+                      wedge.end - 0.016,
+                    )}
+                    fill={ringFill}
+                    fillOpacity={0.9}
+                    stroke={colors.surface}
+                    strokeWidth={2}
+                  />
+                  {wedge.end - wedge.start > 0.34 && shortName && (
+                    <SvgText
+                      x={labelPt.x}
+                      y={labelPt.y + 3}
+                      fill="#FFFFFF"
+                      stroke={ringFill}
+                      strokeWidth={2.5}
+                      fontSize={10}
+                      fontWeight="700"
+                      textAnchor="middle"
+                    >
+                      {shortName}
+                    </SvgText>
+                  )}
+                </G>
+              );
+            })}
+
+            {/* Central heartwood locket */}
+            <Circle
+              cx={center}
+              cy={center}
+              r={innerRadius - 4}
+              fill={colors.surface}
+              stroke={botanical.sapGold}
+              strokeWidth={3}
+            />
+            <Circle
+              cx={center}
+              cy={center}
+              r={innerRadius - 10}
+              fill="none"
+              stroke={botanical.barkLight}
+              strokeWidth={1}
+              opacity={0.45}
+            />
+          </G>
+        </Svg>
+
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: center + 12,
+            width: 86,
+            alignItems: 'center',
+          }}
+        >
+          <Type
+            variant="label"
+            numberOfLines={2}
+            style={{
+              textAlign: 'center',
+              fontSize: 12.5,
+              lineHeight: 16,
+              fontFamily: theme.typography.heading.fontFamily,
+            }}
+          >
+            {centerPerson.name}
+          </Type>
+        </View>
       </View>
-      <View style={{ alignSelf: 'stretch', gap: 6 }}>
+
+      <View style={{ alignSelf: 'stretch', gap: 8 }}>
         {wedges.map((wedge) => {
           const person = tree.byId.get(wedge.id);
           if (!person) return null;
           return (
-            <Link
+            <View
               key={wedge.id}
-              href={{
-                pathname: '/family-tree/[personId]',
-                params: { personId: wedge.id },
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                paddingVertical: 10,
+                paddingHorizontal: 14,
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: colors.border,
+                backgroundColor: colors.surface,
               }}
-              asChild
-              onPress={() => onSelect(wedge.id)}
             >
-              <LinkPressable
-                accessibilityRole="link"
-                accessibilityLabel={`Open profile for ${person.name}, generation ${wedge.generation}`}
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  paddingVertical: 8,
-                  paddingHorizontal: 10,
-                  borderRadius: 8,
-                  backgroundColor: theme.colors.subtle,
+              <Link
+                href={{
+                  pathname: '/family-tree/[personId]',
+                  params: { personId: wedge.id },
                 }}
+                asChild
               >
-                <Type numberOfLines={1} style={{ flex: 1 }}>
-                  {person.name}
-                </Type>
-                <Type tone="muted" variant="detail">
-                  Generation {wedge.generation}
-                </Type>
-              </LinkPressable>
-            </Link>
+                <LinkPressable
+                  accessibilityRole="link"
+                  accessibilityLabel={`Open profile for ${person.name}, generation ${wedge.generation}`}
+                  style={{ flex: 1, minWidth: 0, gap: 2 }}
+                >
+                  <Type
+                    variant="label"
+                    numberOfLines={1}
+                    style={{ fontFamily: theme.typography.heading.fontFamily }}
+                  >
+                    {person.name}
+                  </Type>
+                  <Type tone="muted" variant="detail">
+                    Ring {wedge.generation} · Ancestor
+                    {person.lifespan ? ` · ${person.lifespan}` : ''}
+                  </Type>
+                </LinkPressable>
+              </Link>
+              <Button
+                label="Focus ring"
+                variant="secondary"
+                compact
+                onPress={() => onSelect(wedge.id)}
+              />
+            </View>
           );
         })}
         {!wedges.length && (
           <Type tone="muted">
-            No linked ancestors yet. Add parents to grow this fan chart.
+            No linked ancestors yet. Link parents to watch concentric tree rings
+            form around {centerPerson.name}.
           </Type>
         )}
       </View>

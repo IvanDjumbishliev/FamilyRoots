@@ -2,8 +2,9 @@ import { useLocalSearchParams } from 'expo-router';
 import { useMemo } from 'react';
 import { View } from 'react-native';
 
-import { PageHeading } from '@/components/PageHeading';
+import { ActionLink } from '@/components/ActionLink';
 import { Screen } from '@/components/Screen';
+import { Type } from '@/components/Type';
 import { useFamily } from '@/features/family/useFamily';
 import { PeopleDirectory } from '@/features/people/PeopleDirectory';
 import { usePeople } from '@/features/people/usePeople';
@@ -34,16 +35,6 @@ function DemoTree() {
   );
   return (
     <Screen immersive>
-      <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 }}>
-        <PageHeading
-          title="Your family tree"
-          description={
-            workspace === 'sample'
-              ? 'A living atlas of the people and stories that connect your family.'
-              : 'Start with one person, then grow your family across generations.'
-          }
-        />
-      </View>
       <TreeExplorer
         key={workspace}
         people={data.people}
@@ -51,6 +42,32 @@ function DemoTree() {
         canEdit
         isDemo
         workspace
+        headerSlot={
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+            }}
+          >
+            <Type
+              variant="heading"
+              accessibilityRole="header"
+              aria-level={1}
+              style={{ fontSize: 19, lineHeight: 24 }}
+            >
+              {snapshot.familyName || 'Living Family Tree'}
+            </Type>
+            <ActionLink
+              href="/family-tree/add"
+              icon="add"
+              label="Add person"
+              variant="secondary"
+              compact
+            />
+          </View>
+        }
       />
     </Screen>
   );

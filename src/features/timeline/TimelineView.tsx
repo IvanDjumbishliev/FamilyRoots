@@ -1,17 +1,18 @@
 import { useCallback, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 
 import { ActionLink } from '@/components/ActionLink';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { ErrorState } from '@/components/ErrorState';
 import { LoadingState } from '@/components/LoadingState';
-import { PageHeading } from '@/components/PageHeading';
 import { Screen } from '@/components/Screen';
 import { State } from '@/components/State';
 import { TextField } from '@/components/TextField';
 import { Type } from '@/components/Type';
 import { ArchivePicker } from '@/features/archive/ArchivePicker';
+import { HeirloomHeading } from '@/features/foundation/FamilyIllustration';
 import { Choices } from '@/features/people/Choices';
 import { usePeopleQuery } from '@/features/people/usePeople';
 import { indexTree, visiblePeople } from '@/features/tree/treeLayout';
@@ -51,9 +52,18 @@ export function ConnectedTimeline({
 
   return (
     <Screen>
-      <PageHeading
+      <HeirloomHeading
         title="Family History Timeline"
         description={result.data?.name}
+        action={
+          result.data?.canEdit && !result.error ? (
+            <ActionLink
+              href={{ pathname: '/timeline/add', params: { treeId: tree } }}
+              label="Add event"
+              icon="add"
+            />
+          ) : undefined
+        }
       />
       {trees.error && (
         <ErrorState message={trees.error} onRetry={trees.reload} />
@@ -74,7 +84,7 @@ export function ConnectedTimeline({
       ) : !result.data ? (
         <LoadingState label="Loading timeline…" />
       ) : (
-        <TimelineContent key={tree} treeId={tree} data={result.data} />
+        <TimelineContent key={tree} data={result.data} />
       )}
     </Screen>
   );
@@ -82,13 +92,8 @@ export function ConnectedTimeline({
 
 type ReadResult = Awaited<ReturnType<TimelineRepository['read']>>;
 
-function TimelineContent({
-  treeId,
-  data,
-}: {
-  treeId: string;
-  data: ReadResult;
-}) {
+function TimelineContent({ data }: { data: ReadResult }) {
+  const { theme } = useTheme();
   const [type, setType] = useState<'all' | EventType>('all');
   const [unit, setUnit] = useState<'decade' | 'century'>('decade');
   const [person, setPerson] = useState('');
@@ -131,26 +136,28 @@ function TimelineContent({
 
   return (
     <>
-      {data.canEdit && (
-        <ActionLink
-          href={{ pathname: '/timeline/add', params: { treeId } }}
-          label="Add event"
-          icon="add"
-        />
-      )}
-      <Card>
-        <Choices
-          label="Group by"
-          choices={grouping}
-          value={unit}
-          onChange={setUnit}
-        />
-        <Button
-          label={filtersOpen ? 'Hide filters' : 'Show filters'}
-          variant="secondary"
-          aria-expanded={filtersOpen}
-          onPress={() => setFiltersOpen(!filtersOpen)}
-        />
+      <Card style={{ padding: theme.spacing.md }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'flex-end',
+            gap: theme.spacing.md,
+          }}
+        >
+          <Choices
+            label="Group by"
+            choices={grouping}
+            value={unit}
+            onChange={setUnit}
+          />
+          <Button
+            label={filtersOpen ? 'Hide filters' : 'Show filters'}
+            variant="secondary"
+            aria-expanded={filtersOpen}
+            onPress={() => setFiltersOpen(!filtersOpen)}
+          />
+        </View>
         {filtersOpen && (
           <>
             <Choices
@@ -273,62 +280,166 @@ export function TimelineEntries({
         .map(({ title, groups }) => {
           let remaining = limit;
           return (
-            <View key={title} style={{ gap: 12 }}>
+            <View key={title} style={{ gap: theme.spacing.md }}>
               <Type variant="heading" accessibilityRole="header">
                 {title}
               </Type>
-              {groups.flatMap(({ period, entries }) => {
-                if (!remaining) return [];
-                const subset = entries.slice(0, remaining);
-                remaining -= subset.length;
-                return [
-                  <Card key={period}>
-                    <Type variant="heading" accessibilityRole="header">
-                      {period}
-                    </Type>
-                    {subset.map((event) => (
+              <View style={{ position: 'relative', gap: theme.spacing.lg }}>
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    top: 28,
+                    bottom: 0,
+                    left: 27,
+                    borderLeftWidth: theme.borders.width,
+                    borderColor: theme.colors.primary,
+                    opacity: 0.6,
+                  }}
+                />
+                {groups.flatMap(({ period, entries }) => {
+                  if (!remaining) return [];
+                  const subset = entries.slice(0, remaining);
+                  remaining -= subset.length;
+                  return [
+                    <View key={period} style={{ gap: theme.spacing.sm }}>
                       <View
-                        key={event.id}
                         style={{
-                          borderLeftWidth: 2,
-                          borderColor: theme.colors.border,
-                          paddingLeft: 12,
-                          gap: 3,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: theme.spacing.sm,
                         }}
                       >
-                        <Type variant="detail" tone="accent">
-                          {eventDateLabel(event)}
-                        </Type>
-                        {linkEvents ? (
-                          <ActionLink
-                            href={{
-                              pathname: '/timeline/[eventId]',
-                              params: { eventId: event.id },
-                            }}
-                            label={event.title}
-                            variant="quiet"
-                          />
-                        ) : (
-                          <Type variant="label">{event.title}</Type>
-                        )}
-                        <Type variant="detail" tone="muted">
-                          {
-                            eventTypes.find(
-                              (option) => option.value === event.type,
-                            )?.label
-                          }
-                          {event.kind === 'family'
-                            ? ` · ${event.verification}`
-                            : ' · Context note'}
+                        <GrowthRings />
+                        <Type
+                          variant="display"
+                          accessibilityRole="header"
+                          style={{
+                            fontSize: theme.typography.heading.fontSize,
+                            lineHeight: theme.typography.heading.lineHeight,
+                            flexShrink: 1,
+                          }}
+                        >
+                          {period}
                         </Type>
                       </View>
-                    ))}
-                  </Card>,
-                ];
-              })}
+                      {subset.map((event) => (
+                        <TimelineMilestone
+                          key={event.id}
+                          event={event}
+                          linkEvents={linkEvents}
+                        />
+                      ))}
+                    </View>,
+                  ];
+                })}
+              </View>
             </View>
           );
         })}
     </>
+  );
+}
+
+function GrowthRings() {
+  const { theme } = useTheme();
+  return (
+    <Svg
+      viewBox="0 0 56 56"
+      width={56}
+      height={56}
+      aria-hidden
+      accessible={Platform.OS === 'web' ? undefined : false}
+    >
+      <Path
+        d="M27 1C40 1 54 11 55 27C57 42 46 53 31 55C16 57 4 48 2 34C-2 17 10 2 27 1Z"
+        fill={theme.colors.subtle}
+        stroke={theme.colors.primary}
+      />
+      <Path
+        d="M29 6C40 6 49 15 50 27C51 40 43 48 31 50C18 51 9 44 7 32C5 20 15 7 29 6ZM28 12C38 11 44 20 45 29C46 37 39 44 30 45C21 46 15 40 13 32C11 24 20 13 28 12ZM30 18C36 17 40 23 39 29C39 36 34 39 28 39C22 39 19 34 19 29C19 24 25 19 30 18ZM29 24C34 23 36 30 32 33C27 36 23 33 25 28Z"
+        stroke={theme.colors.accent}
+        fill="none"
+        opacity={0.78}
+      />
+    </Svg>
+  );
+}
+
+function TimelineMilestone({
+  event,
+  linkEvents,
+}: {
+  event: TimelineEvent;
+  linkEvents?: boolean;
+}) {
+  const { theme } = useTheme();
+  const [hovered, setHovered] = useState(false);
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: theme.spacing.sm,
+      }}
+    >
+      <View
+        pointerEvents="none"
+        style={{
+          width: 56,
+          alignItems: 'center',
+          paddingTop: theme.spacing.sm,
+        }}
+      >
+        <Svg
+          viewBox="0 0 20 20"
+          width={20}
+          height={20}
+          aria-hidden
+          accessible={Platform.OS === 'web' ? undefined : false}
+        >
+          <Path
+            d="M4 16C1 8 8 3 18 2C19 12 13 18 4 16Z"
+            fill={theme.colors.primary}
+          />
+          <Path d="M4 16L13 7" stroke={theme.colors.onPrimary} fill="none" />
+        </Svg>
+      </View>
+      <View
+        onPointerEnter={linkEvents ? () => setHovered(true) : undefined}
+        onPointerLeave={linkEvents ? () => setHovered(false) : undefined}
+        style={{
+          flex: 1,
+          minWidth: 0,
+          padding: theme.spacing.sm,
+          gap: theme.spacing.xs,
+          borderRadius: theme.borders.control,
+          backgroundColor:
+            hovered && linkEvents ? theme.colors.subtle : undefined,
+        }}
+      >
+        <Type variant="detail" tone="accent">
+          {eventDateLabel(event)}
+        </Type>
+        {linkEvents ? (
+          <ActionLink
+            href={{
+              pathname: '/timeline/[eventId]',
+              params: { eventId: event.id },
+            }}
+            label={event.title}
+            variant="quiet"
+          />
+        ) : (
+          <Type variant="label">{event.title}</Type>
+        )}
+        <Type variant="detail" tone="muted">
+          {eventTypes.find((option) => option.value === event.type)?.label}
+          {event.kind === 'family'
+            ? ` · ${event.verification}`
+            : ' · Context note'}
+        </Type>
+      </View>
+    </View>
   );
 }
