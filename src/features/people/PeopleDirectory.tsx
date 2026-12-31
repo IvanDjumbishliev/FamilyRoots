@@ -67,11 +67,13 @@ export function PeopleDirectory({
   );
 
   return (
-    <Screen>
-      <PageHeading
-        title="Family Tree"
-        description={result.data?.name ?? 'Find and manage family members.'}
-      />
+    <Screen immersive={section === 'tree'}>
+      {section === 'directory' && (
+        <PageHeading
+          title="People in your family"
+          description={result.data?.name ?? 'Find and manage family members.'}
+        />
+      )}
       {trees.error && (
         <ErrorState message={trees.error} onRetry={trees.reload} />
       )}
@@ -86,14 +88,14 @@ export function PeopleDirectory({
           }
         />
       )}
-      {result.data?.canEdit && (
+      {section === 'directory' && result.data?.canEdit && (
         <ActionLink
           href={{ pathname: '/family-tree/add', params: { treeId: tree } }}
           icon="add"
           label="Add Person"
         />
       )}
-      {result.data?.canEdit && (
+      {section === 'directory' && result.data?.canEdit && (
         <ActionLink
           href={{
             pathname: '/family-tree/gedcom',
@@ -103,38 +105,59 @@ export function PeopleDirectory({
           variant="secondary"
         />
       )}
-      <ActionLink
-        href={{ pathname: '/collaboration', params: { treeId: tree } }}
-        label="Tree collaboration"
-        variant="secondary"
-      />
-      <ActionLink
-        href={{ pathname: '/timeline', params: { treeId: tree } }}
-        label="Family history timeline"
-        variant="secondary"
-      />
-      {result.data?.canEdit && (
+      {section === 'directory' && (
+        <ActionLink
+          href={{ pathname: '/collaboration', params: { treeId: tree } }}
+          label="Tree collaboration"
+          variant="secondary"
+        />
+      )}
+      {section === 'directory' && (
+        <ActionLink
+          href={{ pathname: '/timeline', params: { treeId: tree } }}
+          label="Family history timeline"
+          variant="secondary"
+        />
+      )}
+      {section === 'directory' && result.data?.canEdit && (
         <ActionLink
           href={{ pathname: '/family-tree/gedcom', params: { treeId: tree } }}
           label="GEDCOM import and export"
           variant="secondary"
         />
       )}
-      <Choices
-        label="Family tree workspace"
-        value={section}
-        onChange={setSection}
-        choices={[
-          { value: 'tree', label: 'Interactive tree' },
-          { value: 'directory', label: 'People directory' },
-        ]}
-      />
-      {section === 'tree' ? (
-        <ConnectedTree
-          key={tree}
-          treeId={tree}
-          canEdit={result.data?.canEdit ?? false}
+      {section === 'directory' && (
+        <Choices
+          label="Family tree workspace"
+          value={section}
+          onChange={setSection}
+          choices={[
+            { value: 'tree', label: 'Interactive tree' },
+            { value: 'directory', label: 'People directory' },
+          ]}
         />
+      )}
+      {section === 'tree' ? (
+        <View style={{ flex: 1, minHeight: 0 }}>
+          <View
+            style={{ paddingHorizontal: 22, paddingTop: 12, paddingBottom: 8 }}
+          >
+            <Choices
+              label="Family tree workspace"
+              value={section}
+              onChange={setSection}
+              choices={[
+                { value: 'tree', label: 'Tree canvas' },
+                { value: 'directory', label: 'People directory' },
+              ]}
+            />
+          </View>
+          <ConnectedTree
+            key={tree}
+            treeId={tree}
+            canEdit={result.data?.canEdit ?? false}
+          />
+        </View>
       ) : (
         <>
           <Card>

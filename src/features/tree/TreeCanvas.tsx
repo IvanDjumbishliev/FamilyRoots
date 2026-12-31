@@ -1,4 +1,3 @@
-import { Link } from 'expo-router';
 import { View } from 'react-native';
 import Svg, { G, Path } from 'react-native-svg';
 
@@ -52,24 +51,6 @@ export function TreeCanvas({
           <G
             transform={`translate(${transform.x} ${transform.y}) scale(${scale})`}
           >
-            {layout.rows.length > 0 && (
-              <G opacity={0.8}>
-                <Path
-                  d={`M ${layout.width / 2 - 25} ${layout.height - 185} C ${layout.width / 2 - 20} ${layout.height - 125}, ${layout.width / 2 - 35} ${layout.height - 65}, ${layout.width / 2 - 85} ${layout.height - 25} M ${layout.width / 2 + 25} ${layout.height - 185} C ${layout.width / 2 + 20} ${layout.height - 125}, ${layout.width / 2 + 35} ${layout.height - 65}, ${layout.width / 2 + 85} ${layout.height - 25}`}
-                  fill="none"
-                  stroke={colors.inputBorder}
-                  strokeWidth={8}
-                  strokeLinecap="round"
-                />
-                <Path
-                  d={`M ${layout.width / 2} ${layout.height - 110} C ${layout.width / 2} ${layout.height - 65}, ${layout.width / 2 - 10} ${layout.height - 42}, ${layout.width / 2 - 30} ${layout.height - 20} M ${layout.width / 2} ${layout.height - 75} C ${layout.width / 2 + 8} ${layout.height - 50}, ${layout.width / 2 + 18} ${layout.height - 35}, ${layout.width / 2 + 38} ${layout.height - 20}`}
-                  fill="none"
-                  stroke={colors.inputBorder}
-                  strokeWidth={4}
-                  strokeLinecap="round"
-                />
-              </G>
-            )}
             {layout.lines
               .filter((line) => overlaps(line.bounds, bounds))
               .map(({ connection, path, uncertain }) => (
@@ -107,72 +88,98 @@ export function TreeCanvas({
         const fold = collapsed.has(person.id);
         const onScreen = overlaps(actualBounds, { x, y, width, height });
         return (
-          <Link
+          <LinkPressable
             key={person.id}
-            href={{
-              pathname: '/family-tree/[personId]',
-              params: { personId: person.id },
-            }}
-            asChild
+            accessibilityRole="button"
+            accessibilityLabel={`Select ${person.name}, generation ${generation}`}
             onPress={() => onSelect(person.id)}
+            accessibilityState={{ selected: active }}
+            focusable={onScreen}
+            tabIndex={onScreen ? 0 : -1}
+            aria-hidden={!onScreen}
+            accessibilityElementsHidden={!onScreen}
+            importantForAccessibility={
+              onScreen ? 'auto' : 'no-hide-descendants'
+            }
+            style={{
+              position: 'absolute',
+              left: x * scale + transform.x,
+              top: y * scale + transform.y,
+              width: width * scale,
+              height: height * scale,
+              backgroundColor: active ? colors.surface : colors.background,
+              borderRadius: 8 * scale,
+              borderWidth: active ? 2 : 1,
+              borderColor: active ? colors.primary : colors.inputBorder,
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexDirection: 'row',
+              gap: 8 * scale,
+              paddingHorizontal: 8 * scale,
+              overflow: 'hidden',
+            }}
           >
-            <LinkPressable
-              accessibilityRole="link"
-              accessibilityLabel={`Open profile for ${person.name}, generation ${generation}`}
-              accessibilityState={{ selected: active }}
-              focusable={onScreen}
-              tabIndex={onScreen ? 0 : -1}
-              aria-hidden={!onScreen}
-              accessibilityElementsHidden={!onScreen}
-              importantForAccessibility={
-                onScreen ? 'auto' : 'no-hide-descendants'
-              }
-              style={{
-                position: 'absolute',
-                left: x * scale + transform.x,
-                top: y * scale + transform.y,
-                width: width * scale,
-                height: height * scale,
-                backgroundColor: colors.surface,
-                borderRadius: 36 * scale,
-                borderWidth: active ? 2 : 1,
-                borderColor: active ? colors.primary : colors.inputBorder,
-                alignItems: 'center',
-                justifyContent: 'center',
-                paddingHorizontal: 8 * scale,
-                overflow: 'hidden',
-              }}
-            >
-              {scale >= 0.22 && (
+            {scale >= 0.34 && (
+              <View
+                style={{
+                  width: 30 * scale,
+                  height: 30 * scale,
+                  minWidth: 12,
+                  minHeight: 12,
+                  borderRadius: 20,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: active ? colors.primary : colors.subtle,
+                }}
+              >
+                <Type
+                  variant="label"
+                  style={{
+                    color: active ? colors.onPrimary : colors.accent,
+                    fontSize: Math.max(7, 12 * scale),
+                  }}
+                >
+                  {person.name.trim().charAt(0).toLocaleUpperCase()}
+                </Type>
+              </View>
+            )}
+            {scale >= 0.22 && (
+              <View
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  alignItems: scale < 0.34 ? 'center' : 'flex-start',
+                }}
+              >
                 <Type
                   variant="label"
                   numberOfLines={2}
                   style={{
                     fontSize: Math.max(7, 15 * scale),
                     lineHeight: Math.max(9, 19 * scale),
-                    textAlign: 'center',
+                    textAlign: scale < 0.34 ? 'center' : 'left',
                   }}
                 >
                   {person.name}
                 </Type>
-              )}
-              {scale >= 0.45 && (
-                <Type
-                  tone="muted"
-                  numberOfLines={1}
-                  style={{
-                    fontSize: Math.max(7, 11 * scale),
-                    lineHeight: Math.max(9, 15 * scale),
-                    textAlign: 'center',
-                  }}
-                >
-                  {fold
-                    ? 'Branch collapsed'
-                    : (person.subtitle ?? `Generation ${generation}`)}
-                </Type>
-              )}
-            </LinkPressable>
-          </Link>
+                {scale >= 0.45 && (
+                  <Type
+                    tone="muted"
+                    numberOfLines={1}
+                    style={{
+                      fontSize: Math.max(7, 11 * scale),
+                      lineHeight: Math.max(9, 15 * scale),
+                      textAlign: scale < 0.34 ? 'center' : 'left',
+                    }}
+                  >
+                    {fold
+                      ? 'Branch collapsed'
+                      : `Generation ${generation}${person.lifespan ? ` · ${person.lifespan}` : ''}`}
+                  </Type>
+                )}
+              </View>
+            )}
+          </LinkPressable>
         );
       })}
     </TreeGestureSurface>

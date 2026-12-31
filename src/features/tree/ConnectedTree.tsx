@@ -38,6 +38,12 @@ export function ConnectedTree({
             ...person.alternative_names,
             ...(person.birth_name ? [person.birth_name] : []),
           ],
+          lifespan: [
+            person.birth_date?.slice(0, 4),
+            person.death_date?.slice(0, 4),
+          ]
+            .filter(Boolean)
+            .join(' — '),
         }))
         .sort((a, b) => a.name.localeCompare(b.name)) ?? [],
     [query.data],
@@ -59,6 +65,7 @@ export function ConnectedTree({
       people={people}
       connections={query.data.connections}
       canEdit={canEdit}
+      workspace
     />
   );
 }

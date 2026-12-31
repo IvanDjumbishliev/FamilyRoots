@@ -11,6 +11,8 @@ export type DirectoryPerson = Pick<
   | 'display_name'
   | 'birth_name'
   | 'alternative_names'
+  | 'birth_date'
+  | 'death_date'
   | 'living_status'
   | 'is_draft'
   | 'archived_at'
@@ -55,7 +57,7 @@ export function createPeopleRepository(client: BackendClient, userId: string) {
         client
           .from('people')
           .select(
-            'id, display_name, birth_name, alternative_names, living_status, is_draft, archived_at, verification_status',
+            'id, display_name, birth_name, alternative_names, birth_date, death_date, living_status, is_draft, archived_at, verification_status',
             { count: 'exact' },
           )
           .eq('tree_id', treeId)
@@ -69,7 +71,7 @@ export function createPeopleRepository(client: BackendClient, userId: string) {
         const { data, error } = await client
           .from('people')
           .select(
-            'id, display_name, birth_name, alternative_names, living_status, is_draft, archived_at, verification_status',
+            'id, display_name, birth_name, alternative_names, birth_date, death_date, living_status, is_draft, archived_at, verification_status',
           )
           .eq('tree_id', treeId)
           .order('display_name')

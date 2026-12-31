@@ -27,7 +27,7 @@ export function createRelationshipRepository(client: BackendClient) {
           client
             .from('people')
             .select(
-              'id, display_name, alternative_names, birth_name, archived_at, is_draft',
+              'id, display_name, alternative_names, birth_name, birth_date, death_date, archived_at, is_draft',
             )
             .eq('tree_id', treeId)
             .order('id')

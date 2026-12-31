@@ -85,11 +85,10 @@ export function WelcomeScreen() {
   const connections = connected
     ? (data.data?.connections ?? [])
     : sample.connections;
-  const events = connected
+  const allEvents = connected
     ? (data.data?.events ?? [])
         .filter((event) => event.kind === 'family')
         .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
-        .slice(0, 4)
         .map((event) => ({
           id: event.id,
           date:
@@ -111,6 +110,7 @@ export function WelcomeScreen() {
         date: String(event.year),
         title: event.label,
       }));
+  const events = allEvents.slice(0, 4);
   const c = theme.colors;
   return (
     <Screen>
@@ -177,6 +177,35 @@ export function WelcomeScreen() {
       )}
       {connected && !data.data && !data.error && (
         <LoadingState label="Loading your family history…" />
+      )}
+
+      {(!connected || data.data) && (
+        <View
+          accessibilityLabel={`${people.length} people, ${connections.length} relationships, and ${allEvents.length} family moments`}
+          style={{
+            flexDirection: 'row',
+            borderTopWidth: 1,
+            borderBottomWidth: 1,
+            borderColor: c.border,
+            paddingVertical: 13,
+            gap: 18,
+          }}
+        >
+          {[
+            { count: people.length, label: 'people' },
+            { count: connections.length, label: 'connections' },
+            { count: allEvents.length, label: 'family moments' },
+          ].map((item) => (
+            <View key={item.label} style={{ flex: 1, gap: 1 }}>
+              <Type variant="display" style={{ fontSize: 24, lineHeight: 29 }}>
+                {item.count}
+              </Type>
+              <Type variant="detail" tone="muted">
+                {item.label}
+              </Type>
+            </View>
+          ))}
+        </View>
       )}
 
       {(!connected || data.data) && (

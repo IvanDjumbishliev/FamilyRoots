@@ -5,8 +5,9 @@ export type TreePerson = {
   name: string;
   aliases: readonly string[];
   subtitle?: string;
+  lifespan?: string;
 };
-export type TreeScope = 'full' | 'ancestors' | 'descendants';
+export type TreeScope = 'family' | 'full' | 'ancestors' | 'descendants';
 export type Point = { x: number; y: number };
 export type Rectangle = Point & { width: number; height: number };
 export type PositionedPerson = Rectangle & {
@@ -69,6 +70,28 @@ export function visiblePeople(
   focus: string | undefined,
   collapsed: ReadonlySet<string>,
 ) {
+  if (scope === 'family') {
+    const visible = new Set<string>();
+    if (focus && tree.byId.has(focus)) visible.add(focus);
+    for (const [child, parents] of tree.parents) {
+      if (child === focus) for (const parent of parents) visible.add(parent);
+      if (focus && parents.has(focus)) visible.add(child);
+    }
+    for (const link of tree.connections) {
+      if (
+        link.category === 'partnership' &&
+        (link.a === focus || link.b === focus)
+      ) {
+        visible.add(link.a);
+        visible.add(link.b);
+      }
+      if (link.category === 'other' && (link.a === focus || link.b === focus)) {
+        visible.add(link.a);
+        visible.add(link.b);
+      }
+    }
+    return visible;
+  }
   const outgoing = scope === 'ancestors' ? tree.parents : tree.children;
   const incoming = scope === 'ancestors' ? tree.children : tree.parents;
   const full = scope === 'full';
@@ -204,12 +227,17 @@ export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
     }
   }
 
-  let widest = 1;
-  for (const row of groups.values()) widest = Math.max(widest, row.length);
+  const maxColumns = 8;
+  const columns = Math.min(
+    maxColumns,
+    Math.max(1, ...[...groups.values()].map((members) => members.length)),
+  );
   const positions = new Map<string, PositionedPerson>();
   const rows: PositionedPerson[][] = [];
   const placement = [...groups].sort(([a], [b]) => a - b);
-  placement.forEach(([generation, members], rowIndex) => {
+  let generationTop = margin;
+  let diagramBottom = margin;
+  placement.forEach(([generation, members]) => {
     function parentCenter(id: string) {
       const previous = [...(tree.parents.get(id) ?? [])]
         .map((parent) => positions.get(parent)?.x)
@@ -221,12 +249,21 @@ export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
     const centers = new Map(
       members.map((person) => [person.id, parentCenter(person.id)]),
     );
-    members.sort(
-      (a, b) =>
-        (centers.get(a.id) ?? 0) - (centers.get(b.id) ?? 0) ||
-        a.name.localeCompare(b.name) ||
-        a.id.localeCompare(b.id),
-    );
+    members.sort((a, b) => {
+      const aCenter = centers.get(a.id) ?? 0;
+      const bCenter = centers.get(b.id) ?? 0;
+      const aligned =
+        Number.isFinite(aCenter) && Number.isFinite(bCenter)
+          ? aCenter - bCenter
+          : Number.isFinite(aCenter)
+            ? -1
+            : Number.isFinite(bCenter)
+              ? 1
+              : 0;
+      return (
+        aligned || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
+      );
+    });
 
     const ordered: TreePerson[] = [];
     const seen = new Set<string>();
@@ -242,21 +279,27 @@ export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
       }
     }
 
-    const offset = Math.floor((widest - ordered.length) / 2);
-    rows.push(
-      ordered.map((person, column) => {
-        const positioned = {
-          person,
-          generation,
-          x: margin + (column + offset) * columnStep,
-          y: margin + rowIndex * rowStep,
-          width: cardWidth,
-          height: cardHeight,
-        };
-        positions.set(person.id, positioned);
-        return positioned;
-      }),
-    );
+    const placed = ordered.map((person, column) => {
+      const rowStart = Math.floor(column / maxColumns) * maxColumns;
+      const rowLength = Math.min(columns, ordered.length - rowStart);
+      const columnInRow = column - rowStart;
+      const positioned = {
+        person,
+        generation,
+        x:
+          margin +
+          (columnInRow + Math.floor((columns - rowLength) / 2)) * columnStep,
+        y: generationTop + Math.floor(column / columns) * rowStep,
+        width: cardWidth,
+        height: cardHeight,
+      };
+      positions.set(person.id, positioned);
+      return positioned;
+    });
+    rows.push(placed);
+    const wrappedRows = Math.max(1, Math.ceil(ordered.length / columns));
+    diagramBottom = generationTop + (wrappedRows - 1) * rowStep + cardHeight;
+    generationTop += wrappedRows * rowStep + rowStep;
   });
 
   const lines: TreeLine[] = [];
@@ -293,8 +336,7 @@ export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
   }
 
   // Place the oldest generation at the roots and descendants above it.
-  const diagramHeight =
-    2 * margin + Math.max(0, rows.length - 1) * rowStep + cardHeight;
+  const diagramHeight = diagramBottom + margin;
   for (const person of positions.values()) {
     person.y = diagramHeight - person.y - person.height;
   }
@@ -312,8 +354,8 @@ export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
     positions,
     rows,
     lines,
-    width: 2 * margin + (widest - 1) * columnStep + cardWidth,
-    height: diagramHeight + (rows.length ? 180 : 0),
+    width: 2 * margin + (columns - 1) * columnStep + cardWidth,
+    height: diagramHeight,
   };
 }
 

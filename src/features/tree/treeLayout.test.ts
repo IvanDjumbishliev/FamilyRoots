@@ -75,6 +75,22 @@ test('shared branches stay visible through another parent and scopes follow the 
   );
 });
 
+test('immediate family view includes direct parents, children and partners', () => {
+  const graph = indexTree(
+    people('parent', 'focus', 'child', 'partner', 'cousin'),
+    [
+      edge('parent', 'focus'),
+      edge('focus', 'child'),
+      partner('focus', 'partner'),
+      edge('cousin', 'parent'),
+    ],
+  );
+  assert.deepEqual(
+    [...visiblePeople(graph, 'family', 'focus', new Set())].sort(),
+    ['child', 'focus', 'parent', 'partner'],
+  );
+});
+
 test('placement of more than 100 people has separate cards and culls offscreen nodes', () => {
   const ids = Array.from({ length: 128 }, (_, index) => String(index));
   const graph = indexTree(
@@ -86,6 +102,10 @@ test('placement of more than 100 people has separate cards and culls offscreen n
   assert.equal(positions.length, 128);
   assert.equal(layout.lines.length, 127);
   assert.ok(
+    layout.width < 2000,
+    'large generations wrap into a compact canvas',
+  );
+  assert.ok(
     positions.every((a, index) =>
       positions.slice(index + 1).every((b) => !overlaps(a, b)),
     ),
@@ -95,6 +115,20 @@ test('placement of more than 100 people has separate cards and culls offscreen n
     viewBounds({ width: 390, height: 440 }, { x: 0, y: 0, scale: 1 }),
   );
   assert.ok(visible.length < positions.length / 2);
+});
+
+test('an 89-person root generation wraps into navigable rows', () => {
+  const graph = indexTree(
+    people(...Array.from({ length: 89 }, (_, index) => String(index))),
+    [],
+  );
+  const layout = layoutTree(graph, new Set(graph.byId.keys()));
+  assert.equal(layout.positions.size, 89);
+  assert.ok(layout.width < 2000);
+  assert.ok(layout.height > 1000);
+  assert.ok(
+    [...layout.positions.values()].every((person) => person.x < layout.width),
+  );
 });
 
 test('gutter routing avoids cards when a parent link spans several rows', () => {
