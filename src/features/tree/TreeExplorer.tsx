@@ -17,6 +17,7 @@ import { useLayout } from '@/hooks/useLayout';
 import { useTheme } from '@/hooks/useTheme';
 
 import { TreeCanvas } from './TreeCanvas';
+import { FanChart } from './FanChart';
 import {
   centerOn,
   indexTree,
@@ -36,6 +37,7 @@ const scopes = [
 ] as const;
 const representations = [
   { value: 'diagram', label: 'Diagram' },
+  { value: 'fan', label: 'Fan chart' },
   { value: 'list', label: 'Accessible list' },
 ] as const;
 
@@ -56,9 +58,9 @@ export function TreeExplorer({
 }) {
   const { theme } = useTheme();
   const { tablet } = useLayout();
-  const [representation, setRepresentation] = useState<'diagram' | 'list'>(
-    'diagram',
-  );
+  const [representation, setRepresentation] = useState<
+    'diagram' | 'fan' | 'list'
+  >('diagram');
   const [scope, setScope] = useState<TreeScope>('full');
   const [selected, setSelected] = useState<string>();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
@@ -358,6 +360,14 @@ export function TreeExplorer({
             step or other connections, and dots flag disputed or AI-suggested
             links.
           </Type>
+        </Card>
+      ) : representation === 'fan' ? (
+        <Card style={{ padding: 12 }}>
+          <Type variant="detail" tone="muted">
+            Ancestors fan outward from the focused person. Select a relative to
+            open their profile.
+          </Type>
+          <FanChart tree={tree} focus={focus} onSelect={focusPerson} />
         </Card>
       ) : (
         <Card>

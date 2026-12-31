@@ -142,24 +142,63 @@ function Profile({
   const verification = verificationOptions.find(
     (option) => option.value === person.verification_status,
   )?.label;
+  const lifeDates = [birthDate, deathDate].filter(Boolean).join(' — ');
 
   return (
     <>
-      <PageHeading
-        title={person.display_name}
-        description={`${status} · ${verification}${person.archived_at ? ' · Archived' : person.is_draft ? ' · Draft' : ''}`}
-      />
+      <Card style={{ padding: 22, overflow: 'hidden' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18 }}>
+          {details.data?.photoUri && !photoError && (
+            <Image
+              source={{ uri: details.data.photoUri }}
+              accessibilityLabel={`Photograph of ${person.display_name}`}
+              resizeMode="cover"
+              style={{
+                width: 104,
+                height: 124,
+                borderRadius: 16,
+                backgroundColor: '#e8e2d5',
+              }}
+              onError={() => setPhotoError(true)}
+            />
+          )}
+          {(!details.data?.photoUri || photoError) && (
+            <View
+              style={{
+                width: 104,
+                height: 124,
+                borderRadius: 16,
+                backgroundColor: '#e8e2d5',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Type variant="title" style={{ color: '#66766b' }}>
+                {person.display_name.trim().charAt(0).toLocaleUpperCase()}
+              </Type>
+            </View>
+          )}
+          <View style={{ flex: 1, gap: 5 }}>
+            <Type variant="detail" tone="muted">
+              FAMILY MEMBER
+            </Type>
+            <PageHeading
+              title={person.display_name}
+              description={lifeDates || `${status} · ${verification}`}
+            />
+            <Type variant="detail" tone="muted">
+              {status} · {verification}
+              {person.archived_at
+                ? ' · Archived'
+                : person.is_draft
+                  ? ' · Draft'
+                  : ''}
+            </Type>
+          </View>
+        </View>
+      </Card>
       <Card>
-        <Type variant="heading">Profile</Type>
-        {details.data?.photoUri && !photoError && (
-          <Image
-            source={{ uri: details.data.photoUri }}
-            accessibilityLabel={`Photograph of ${person.display_name}`}
-            resizeMode="contain"
-            style={{ width: '100%', height: 260 }}
-            onError={() => setPhotoError(true)}
-          />
-        )}
+        <Type variant="heading">Life details</Type>
         {(details.data?.photoUnavailable || photoError) && (
           <ErrorState
             message="Couldn’t load the photograph."
