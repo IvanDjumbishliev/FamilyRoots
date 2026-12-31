@@ -400,3 +400,25 @@ test('includes secondary connected trees in major branches alongside a forked pr
     secondaryBranch.id,
   );
 });
+
+test('manual order moves sibling branches with descendants while preserving generations', () => {
+  const graph = indexTree(people('root', 'a', 'b', 'aa', 'bb'), [
+    edge('root', 'a'),
+    edge('root', 'b'),
+    edge('a', 'aa'),
+    edge('b', 'bb'),
+  ]);
+  const included = new Set(graph.byId.keys());
+  const before = layoutTree(graph, included);
+  const group = before.moveGroups.get('a')!;
+  const after = layoutTree(graph, included, {
+    [group.key]: [...group.ids].reverse(),
+  });
+  assert.ok(after.positions.get('b')!.x < after.positions.get('a')!.x);
+  assert.ok(after.positions.get('bb')!.x < after.positions.get('aa')!.x);
+  assert.equal(
+    after.positions.get('aa')!.generation,
+    before.positions.get('aa')!.generation,
+  );
+  assert.equal(after.lines.length, before.lines.length);
+});

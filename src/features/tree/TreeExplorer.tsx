@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   useCallback,
   useEffect,
@@ -41,6 +42,7 @@ import {
   type MajorBranch,
   type PositionedPerson,
   type TreePerson,
+  type TreeOrder,
   type TreeScope,
   type TreeTransform,
 } from './treeLayout';
@@ -69,6 +71,7 @@ export function TreeExplorer({
   workspace = false,
   treeName,
   headerSlot,
+  arrangementKey,
 }: {
   people: readonly TreePerson[];
   connections: readonly Connection[];
@@ -77,6 +80,7 @@ export function TreeExplorer({
   workspace?: boolean;
   treeName?: string;
   headerSlot?: ReactNode;
+  arrangementKey?: string;
 }) {
   const { theme } = useTheme();
   const { tablet, desktop } = useLayout();
@@ -182,7 +186,68 @@ export function TreeExplorer({
       ),
     [tree, scope, focus, collapsed],
   );
-  const layout = useMemo(() => layoutTree(tree, included), [tree, included]);
+  const [arranging, setArranging] = useState(false);
+  const [order, setOrder] = useState<TreeOrder>();
+  useEffect(() => {
+    let current = true;
+    setOrder(undefined);
+    if (!arrangementKey) return;
+    void AsyncStorage.getItem(arrangementKey).then(
+      (value) => {
+        if (!current) return;
+        try {
+          const saved = JSON.parse(value ?? '{}');
+          setOrder(
+            Object.fromEntries(
+              Object.entries(saved).filter(
+                (entry): entry is [string, string[]] =>
+                  Array.isArray(entry[1]) &&
+                  entry[1].every((id) => typeof id === 'string'),
+              ),
+            ),
+          );
+        } catch {
+          setOrder({});
+        }
+      },
+      () => {
+        if (current) setOrder({});
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [arrangementKey]);
+
+  const layout = useMemo(
+    () => layoutTree(tree, included, order),
+    [tree, included, order],
+  );
+  const arrangementBranch = layout.branches.find(
+    (branch) => branch.id === focusedBranchId,
+  );
+  const arrangementPerson = arrangementBranch?.founderIds[0] ?? focus;
+  const moveGroup = arrangementPerson
+    ? layout.moveGroups.get(arrangementPerson)
+    : undefined;
+  const moveIndex = moveGroup?.ids.indexOf(moveGroup.id) ?? -1;
+
+  function saveOrder(next: TreeOrder) {
+    setOrder(next);
+    if (arrangementKey)
+      void AsyncStorage.setItem(arrangementKey, JSON.stringify(next)).catch(
+        () => undefined,
+      );
+  }
+
+  function moveUnit(direction: -1 | 1) {
+    if (!moveGroup || !order || moveIndex < 0) return;
+    const target = moveIndex + direction;
+    if (target < 0 || target >= moveGroup.ids.length) return;
+    const ids = [...moveGroup.ids];
+    [ids[moveIndex], ids[target]] = [ids[target], ids[moveIndex]];
+    saveOrder({ ...order, [moveGroup.key]: ids });
+  }
   const active = focus ? tree.byId.get(focus) : undefined;
   const position = focus ? layout.positions.get(focus) : undefined;
 
@@ -766,6 +831,58 @@ export function TreeExplorer({
         </ScrollView>
       )}
 
+      {representation === 'diagram' && scope === 'full' && order && (
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 6,
+          }}
+        >
+          <Button
+            compact
+            variant="quiet"
+            label={arranging ? 'Done' : 'Arrange'}
+            onPress={() => {
+              if (!arranging) setCollapsed(new Set());
+              setArranging(!arranging);
+            }}
+          />
+          {arranging && !collapsed.size && (
+            <>
+              <Type variant="detail" tone="muted">
+                {arrangementBranch
+                  ? `Branch: ${arrangementBranch.label}`
+                  : (tree.byId.get(focus ?? '')?.name ??
+                    'Select a person or branch')}
+              </Type>
+              <Button
+                compact
+                variant="secondary"
+                label="Move left"
+                disabled={moveIndex <= 0}
+                onPress={() => moveUnit(-1)}
+              />
+              <Button
+                compact
+                variant="secondary"
+                label="Move right"
+                disabled={!moveGroup || moveIndex >= moveGroup.ids.length - 1}
+                onPress={() => moveUnit(1)}
+              />
+              <Button
+                compact
+                variant="quiet"
+                label="Reset layout"
+                disabled={!Object.keys(order).length}
+                onPress={() => saveOrder({})}
+              />
+            </>
+          )}
+        </View>
+      )}
+
       {/* Floating instant search results */}
       {Boolean(query) && (
         <View
@@ -934,6 +1051,7 @@ export function TreeExplorer({
             collapsed={collapsed}
             treeName={treeName}
             onSelect={(id) => {
+              if (arranging) setFocusedBranchId(undefined);
               setSelected(id);
               if (tablet) setInspectorOpen(true);
             }}

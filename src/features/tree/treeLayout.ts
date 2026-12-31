@@ -538,7 +538,13 @@ function makeTwigWithLeaves(
   };
 }
 
-export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
+export type TreeOrder = Record<string, string[]>;
+
+export function layoutTree(
+  tree: TreeIndex,
+  included: ReadonlySet<string>,
+  order?: TreeOrder,
+) {
   const rank = generations(tree);
   const byGeneration = new Map<number, TreePerson[]>();
   for (const id of included) {
@@ -692,6 +698,23 @@ export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
     }
   }
 
+  const moveGroups = new Map<
+    string,
+    { key: string; ids: string[]; id: string }
+  >();
+  function applyOrder(key: string, group: FamilyUnit[]) {
+    const saved = new Map(order?.[key]?.map((id, index) => [id, index]));
+    group.sort(
+      (a, b) => (saved.get(a.id) ?? Infinity) - (saved.get(b.id) ?? Infinity),
+    );
+    const ids = group.map((unit) => unit.id);
+    for (const unit of group) {
+      for (const person of unit.members) {
+        moveGroups.set(person.id, { key, ids, id: unit.id });
+      }
+    }
+  }
+
   // Sort children deterministically within each parent unit
   for (const unit of units) {
     unit.children.sort(
@@ -700,6 +723,8 @@ export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
         a.id.localeCompare(b.id),
     );
   }
+
+  for (const unit of units) applyOrder(unit.id, unit.children);
 
   // Partition root units into connected lineage trees vs isolated rootless units.
   const rootUnits = units.filter((u) => !u.parentUnit);
@@ -717,6 +742,8 @@ export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
   // If there are no multi-generation trees at all, treat the first few roots as trunk founders
   // only when total isolated count is small; otherwise lay out a clean compact grove.
   const primaryRoot = treeRoots[0];
+  applyOrder('roots', treeRoots);
+  applyOrder('isolated', isolatedUnits);
 
   // Walk up any single-child trunk stem to find where the primary tree first forks into Major Branches!
   let splitRoot = primaryRoot;
@@ -748,7 +775,7 @@ export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
 
   function registerMajorBranch(branchUnit: FamilyUnit) {
     const idx = majorBranchDefs.length;
-    const bId = `branch-${idx + 1}`;
+    const bId = `branch-${branchUnit.id}`;
     const memberSet = new Set<string>();
     tagSubtreeBranch(branchUnit, bId, idx, memberSet);
     majorBranchDefs.push({
@@ -854,7 +881,7 @@ export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
         const t = (gen - splitGen) / Math.max(1, maxGen - splitGen);
         const fanScale = 0.62 + 0.38 * t;
         for (const u of genUnits) {
-          if (u.parentUnit && treeRoots[0] && isDescendantOf(u, treeRoots[0])) {
+          if (u.parentUnit && primaryRoot && isDescendantOf(u, primaryRoot)) {
             u.centerX = rootAnchorX + (u.centerX - rootAnchorX) * fanScale;
           }
         }
@@ -951,17 +978,9 @@ export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
   } else {
     // COMPACT WRAPPED CROWN MODE (handles 89-root & 128-node stress tests within width < 2000!)
     const usableInnerWidth = maxCanvasWidth - 2 * margin;
-    // Order each generation's units by their tidy subtree centerX so branches still stay grouped!
     const wrappedTiers: { gen: number; units: FamilyUnit[] }[] = [];
     for (const gen of [...sortedGenerations].reverse()) {
-      const genUnits = units
-        .filter((u) => u.generation === gen)
-        .sort(
-          (a, b) =>
-            a.centerX - b.centerX ||
-            a.members[0].name.localeCompare(b.members[0].name) ||
-            a.id.localeCompare(b.id),
-        );
+      const genUnits = isolatedUnits.filter((u) => u.generation === gen);
       let currentRow: FamilyUnit[] = [];
       let currentWidth = 0;
       for (const u of genUnits) {
@@ -1576,6 +1595,7 @@ export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
   }));
 
   return {
+    moveGroups,
     positions,
     rows,
     lines,

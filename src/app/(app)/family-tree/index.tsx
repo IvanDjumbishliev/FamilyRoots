@@ -42,6 +42,7 @@ function DemoTree() {
         canEdit
         isDemo
         workspace
+        arrangementKey={`familyroots:tree-order:demo:${workspace}`}
         treeName={snapshot.familyName}
         headerSlot={
           <View

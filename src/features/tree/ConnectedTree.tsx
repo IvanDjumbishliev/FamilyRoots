@@ -75,6 +75,7 @@ export function ConnectedTree({
       connections={query.data.connections}
       canEdit={canEdit}
       workspace
+      arrangementKey={`familyroots:tree-order:${auth.kind === 'ready' ? auth.session?.user.id : ''}:${treeId}`}
       treeName={treeName ?? auth.account?.treeName}
       headerSlot={headerSlot}
     />
