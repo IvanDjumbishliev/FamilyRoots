@@ -1,6 +1,13 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
-import Svg, { Circle, Ellipse, G, Path } from 'react-native-svg';
+import Svg, {
+  Circle,
+  Ellipse,
+  G,
+  Path,
+  Rect,
+  Text as SvgText,
+} from 'react-native-svg';
 
 import { LinkPressable } from '@/components/LinkPressable';
 import { useReducedMotion } from '@/components/LivingCanopy';
@@ -14,28 +21,46 @@ import {
   overlaps,
   viewBounds,
   type CanopyCluster,
-  type PositionedPerson,
+  type CrownTwig,
   type Rectangle,
   type TreeTransform,
   type Viewport,
   type layoutTree,
 } from './treeLayout';
 
+export const BRANCH_PALETTE = [
+  '#1F5C44', // Forest Emerald
+  '#B46922', // Amber Heartwood
+  '#934535', // Rosewood Bark
+  '#4B6D2B', // Olive Moss
+  '#285869', // Slate Pine
+  '#99741D', // Golden Ochre
+] as const;
+
+export function branchAccentColor(
+  branchIndex: number | undefined,
+): string | undefined {
+  if (branchIndex === undefined) return undefined;
+  return BRANCH_PALETTE[branchIndex % BRANCH_PALETTE.length];
+}
+
 const SwayingWorldCanopy = memo(function SwayingWorldCanopy({
   canopy,
-  visibleNodes,
+  crownTwigs,
   bounds,
   trunkX,
   trunkSplitY,
   groundY,
+  focusedBranchId,
   reduced,
 }: {
   canopy: readonly CanopyCluster[];
-  visibleNodes: readonly PositionedPerson[];
+  crownTwigs: readonly CrownTwig[];
   bounds: Rectangle;
   trunkX: number;
   trunkSplitY: number;
   groundY: number;
+  focusedBranchId?: string;
   reduced: boolean;
 }) {
   const { theme } = useTheme();
@@ -51,14 +76,14 @@ const SwayingWorldCanopy = memo(function SwayingWorldCanopy({
     const timer = setInterval(() => {
       tick = (tick + 1) % 120;
       setPhase((tick / 120) * Math.PI * 2);
-    }, 75);
+    }, 80);
     return () => clearInterval(timer);
   }, [reduced]);
 
-  const swayA = reduced ? 0 : Math.sin(phase) * 5.5;
-  const swayB = reduced ? 0 : Math.cos(phase * 0.85 + 0.8) * 6.5;
-  const angleA = reduced ? 0 : Math.sin(phase) * 2.6;
-  const angleB = reduced ? 0 : -Math.sin(phase + 0.9) * 3.1;
+  const swayA = reduced ? 0 : Math.sin(phase) * 4.5;
+  const swayB = reduced ? 0 : Math.cos(phase * 0.85 + 0.8) * 5.2;
+  const angleA = reduced ? 0 : Math.sin(phase) * 2.2;
+  const angleB = reduced ? 0 : -Math.sin(phase + 0.9) * 2.6;
 
   const visibleCanopy = useMemo(
     () =>
@@ -73,11 +98,17 @@ const SwayingWorldCanopy = memo(function SwayingWorldCanopy({
     [bounds, canopy],
   );
 
+  const visibleTwigs = useMemo(
+    () => crownTwigs.filter((twig) => overlaps(twig.bounds, bounds)),
+    [bounds, crownTwigs],
+  );
+
   return (
     <>
+      {/* Soft atmospheric canopy foliage halo behind the oak crown */}
       {visibleCanopy.map((cluster) => {
         const dx = cluster.swayGroup === 0 ? swayA : swayB;
-        const dy = cluster.swayGroup === 0 ? swayB * 0.3 : swayA * 0.3;
+        const dy = cluster.swayGroup === 0 ? swayB * 0.25 : swayA * 0.25;
         const fill =
           cluster.tone === 'deep'
             ? botanical.leafDeep
@@ -95,148 +126,156 @@ const SwayingWorldCanopy = memo(function SwayingWorldCanopy({
               rx={cluster.rx}
               ry={cluster.ry}
               fill={fill}
-              opacity={0.11}
-            />
-            <Ellipse
-              cx={cluster.cx - cluster.rx * 0.34}
-              cy={cluster.cy + 10}
-              rx={cluster.rx * 0.68}
-              ry={cluster.ry * 0.72}
-              fill={botanical.leafBright}
               opacity={0.09}
             />
             <Ellipse
-              cx={cluster.cx + cluster.rx * 0.36}
+              cx={cluster.cx - cluster.rx * 0.32}
               cy={cluster.cy + 8}
-              rx={cluster.rx * 0.64}
+              rx={cluster.rx * 0.65}
               ry={cluster.ry * 0.68}
-              fill={botanical.leafMid}
-              opacity={0.09}
+              fill={botanical.leafBright}
+              opacity={0.07}
             />
           </G>
         );
       })}
 
-      {/* Sprouting swaying side-branches emerging from the living trunk */}
-      <G
-        transform={`translate(${trunkX - 30} ${trunkSplitY + 14}) rotate(${angleA.toFixed(2)})`}
-      >
-        <Path
-          d="M 0 0 C -34 -12, -68 -28, -104 -52"
-          stroke={botanical.barkMid}
-          strokeWidth={5}
-          strokeLinecap="round"
-          fill="none"
-        />
-        <Path
-          d="M -52 -21 C -64 -40, -82 -52, -102 -58"
-          stroke={botanical.barkLight}
-          strokeWidth={2.6}
-          strokeLinecap="round"
-          fill="none"
-        />
-        <Path
-          d="M -104 -52 C -122 -50, -132 -62, -124 -75 C -108 -72, -101 -62, -104 -52 Z"
-          fill={botanical.leafMid}
-        />
-        <Path
-          d="M -78 -36 C -94 -28, -106 -36, -102 -50 C -88 -50, -79 -44, -78 -36 Z"
-          fill={botanical.leafBright}
-        />
-        <Path
-          d="M -102 -58 C -110 -74, -100 -88, -86 -85 C -86 -72, -93 -62, -102 -58 Z"
-          fill={botanical.sapGold}
-          opacity={0.85}
-        />
-      </G>
-
-      <G
-        transform={`translate(${trunkX + 30} ${trunkSplitY + 12}) rotate(${angleB.toFixed(2)})`}
-      >
-        <Path
-          d="M 0 0 C 36 -14, 72 -30, 108 -54"
-          stroke={botanical.barkMid}
-          strokeWidth={5}
-          strokeLinecap="round"
-          fill="none"
-        />
-        <Path
-          d="M 56 -24 C 72 -42, 88 -54, 108 -60"
-          stroke={botanical.barkLight}
-          strokeWidth={2.6}
-          strokeLinecap="round"
-          fill="none"
-        />
-        <Path
-          d="M 108 -54 C 126 -52, 136 -65, 127 -78 C 112 -74, 104 -64, 108 -54 Z"
-          fill={botanical.leafMid}
-        />
-        <Path
-          d="M 80 -38 C 96 -30, 108 -38, 104 -52 C 90 -52, 82 -46, 80 -38 Z"
-          fill={botanical.leafBright}
-        />
-        <Path
-          d="M 108 -60 C 116 -76, 106 -90, 92 -86 C 92 -73, 99 -64, 108 -60 Z"
-          fill={botanical.sapGold}
-          opacity={0.85}
-        />
-      </G>
-
-      {/* Swaying moss & fern shoots along the roots */}
-      <G
-        transform={`translate(${trunkX - 96} ${groundY - 6}) rotate(${(angleB * 0.8).toFixed(2)})`}
-      >
-        <Path
-          d="M 0 0 C -10 -16, -6 -30, 4 -38 C 10 -24, 6 -10, 0 0 Z"
-          fill={botanical.leafMid}
-          opacity={0.75}
-        />
-        <Path
-          d="M 8 2 C 6 -12, 16 -24, 26 -26 C 24 -13, 16 -3, 8 2 Z"
-          fill={botanical.leafBright}
-          opacity={0.75}
-        />
-      </G>
-      <G
-        transform={`translate(${trunkX + 94} ${groundY - 6}) rotate(${(angleA * 0.8).toFixed(2)})`}
-      >
-        <Path
-          d="M 0 0 C 10 -16, 6 -30, -4 -38 C -10 -24, -6 -10, 0 0 Z"
-          fill={botanical.leafMid}
-          opacity={0.75}
-        />
-        <Path
-          d="M -8 2 C -6 -12, -16 -24, -26 -26 C -24 -13, -16 -3, -8 2 Z"
-          fill={botanical.leafBright}
-          opacity={0.75}
-        />
-      </G>
-
-      {/* Delicate swaying leaf sprigs cradling visible family medallions */}
-      {visibleNodes.slice(0, 48).map((node, index) => {
-        const leftSide = index % 2 === 0;
-        const anchorX = leftSide ? node.x + 12 : node.x + node.width - 12;
-        const anchorY = node.y + 8;
-        const rot = leftSide ? angleA : angleB;
-        const dir = leftSide ? -1 : 1;
+      {/* Illustrated botanical leafy crown twigs (inspired by 'Семейство Геновски') */}
+      {visibleTwigs.map((twig) => {
+        const dimmed =
+          Boolean(focusedBranchId) &&
+          Boolean(twig.branchId) &&
+          twig.branchId !== focusedBranchId;
+        const dx = twig.swayGroup === 0 ? swayA * 0.55 : swayB * 0.55;
+        const dy = twig.swayGroup === 0 ? swayB * 0.2 : swayA * 0.2;
         return (
           <G
-            key={`sprig-${node.person.id}`}
-            transform={`translate(${anchorX} ${anchorY}) rotate(${rot.toFixed(2)})`}
+            key={twig.id}
+            opacity={dimmed ? 0.22 : 0.88}
+            transform={`translate(${dx.toFixed(2)} ${dy.toFixed(2)})`}
           >
             <Path
-              d={`M 0 0 C ${dir * 10} -10, ${dir * 22} -14, ${dir * 30} -8 C ${dir * 22} 0, ${dir * 10} 2, 0 0 Z`}
-              fill={index % 3 === 0 ? botanical.leafBright : botanical.leafMid}
-              opacity={0.82}
+              d={twig.path}
+              fill="none"
+              stroke={botanical.barkDark}
+              strokeWidth={twig.weight}
+              strokeLinecap="round"
             />
-            <Path
-              d={`M ${dir * 4} -4 C ${dir * 4} -16, ${dir * 13} -24, ${dir * 21} -21 C ${dir * 19} -11, ${dir * 11} -5, ${dir * 4} -4 Z`}
-              fill={index % 4 === 0 ? botanical.sapGold : botanical.leafDeep}
-              opacity={0.74}
-            />
+            {twig.leaves.map((leaf, idx) => {
+              const leafFill =
+                leaf.tone === 'deep'
+                  ? botanical.leafDeep
+                  : leaf.tone === 'mid'
+                    ? botanical.leafMid
+                    : leaf.tone === 'gold'
+                      ? botanical.sapGold
+                      : botanical.leafBright;
+              return (
+                <G
+                  key={`${twig.id}-lf-${idx}`}
+                  transform={`translate(${leaf.x} ${leaf.y}) rotate(${leaf.angle}) scale(${leaf.scale})`}
+                >
+                  <Path
+                    d="M 0 0 C 7 -6.5, 17 -6.5, 24 0 C 17 6.5, 7 6.5, 0 0 Z"
+                    fill={leafFill}
+                  />
+                  <Path
+                    d="M 2 0 L 18 0"
+                    stroke={botanical.barkLight}
+                    strokeWidth={0.9}
+                    opacity={0.55}
+                    strokeLinecap="round"
+                  />
+                </G>
+              );
+            })}
           </G>
         );
       })}
+
+      {/* Sprouting swaying side-branches emerging from the main oak trunk */}
+      <G
+        transform={`translate(${trunkX - 32} ${trunkSplitY + 18}) rotate(${angleA.toFixed(2)})`}
+      >
+        <Path
+          d="M 0 0 C -36 -14, -72 -32, -112 -58"
+          stroke={botanical.barkMid}
+          strokeWidth={5.2}
+          strokeLinecap="round"
+          fill="none"
+        />
+        <Path
+          d="M -54 -23 C -68 -42, -86 -54, -108 -62"
+          stroke={botanical.barkLight}
+          strokeWidth={2.6}
+          strokeLinecap="round"
+          fill="none"
+        />
+        <Path
+          d="M -112 -58 C -130 -56, -140 -68, -132 -81 C -116 -78, -109 -68, -112 -58 Z"
+          fill={botanical.leafDeep}
+        />
+        <Path
+          d="M -82 -38 C -98 -30, -110 -38, -106 -52 C -92 -52, -83 -46, -82 -38 Z"
+          fill={botanical.leafBright}
+        />
+        <Path
+          d="M -108 -62 C -116 -78, -106 -92, -92 -89 C -92 -76, -99 -66, -108 -62 Z"
+          fill={botanical.sapGold}
+          opacity={0.85}
+        />
+      </G>
+
+      <G
+        transform={`translate(${trunkX + 32} ${trunkSplitY + 16}) rotate(${angleB.toFixed(2)})`}
+      >
+        <Path
+          d="M 0 0 C 38 -16, 74 -32, 114 -58"
+          stroke={botanical.barkMid}
+          strokeWidth={5.2}
+          strokeLinecap="round"
+          fill="none"
+        />
+        <Path
+          d="M 58 -25 C 74 -44, 90 -56, 112 -62"
+          stroke={botanical.barkLight}
+          strokeWidth={2.6}
+          strokeLinecap="round"
+          fill="none"
+        />
+        <Path
+          d="M 114 -58 C 132 -56, 142 -69, 133 -82 C 118 -78, 110 -68, 114 -58 Z"
+          fill={botanical.leafDeep}
+        />
+        <Path
+          d="M 84 -40 C 100 -32, 112 -40, 108 -54 C 94 -54, 86 -48, 84 -40 Z"
+          fill={botanical.leafBright}
+        />
+        <Path
+          d="M 112 -62 C 120 -78, 110 -92, 96 -88 C 96 -75, 103 -66, 112 -62 Z"
+          fill={botanical.sapGold}
+          opacity={0.85}
+        />
+      </G>
+
+      {/* Swaying grass & moss shoots along the roots (like user's hand-drawn grass!) */}
+      {[-130, -92, -52, 54, 96, 134].map((offsetX, i) => (
+        <G
+          key={`grass-${offsetX}`}
+          transform={`translate(${trunkX + offsetX} ${groundY + 2}) rotate(${((i % 2 === 0 ? angleA : angleB) * 0.9).toFixed(2)})`}
+        >
+          <Path
+            d="M 0 0 C -6 -14, -4 -26, 3 -34 C 8 -22, 5 -9, 0 0 Z"
+            fill={i % 2 === 0 ? botanical.leafMid : botanical.leafBright}
+            opacity={0.72}
+          />
+          <Path
+            d="M 7 2 C 6 -10, 14 -20, 22 -23 C 20 -11, 13 -2, 7 2 Z"
+            fill={botanical.leafBright}
+            opacity={0.66}
+          />
+        </G>
+      ))}
     </>
   );
 });
@@ -249,74 +288,40 @@ const FrameWindBranches = memo(function FrameWindBranches({
   const { theme } = useTheme();
   const { botanical } = theme;
   const sway = useRef(new Animated.Value(0)).current;
-  const drift = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (reduced) {
       sway.setValue(0);
-      drift.setValue(0);
       return;
     }
     const useNative = Platform.OS !== 'web';
-    const loopA = Animated.loop(
+    const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(sway, {
           toValue: 1,
-          duration: 4200,
+          duration: 4400,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: useNative,
         }),
         Animated.timing(sway, {
           toValue: -1,
-          duration: 4600,
+          duration: 4800,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: useNative,
         }),
       ]),
     );
-    const loopB = Animated.loop(
-      Animated.sequence([
-        Animated.timing(drift, {
-          toValue: 1,
-          duration: 6800,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: useNative,
-        }),
-        Animated.timing(drift, {
-          toValue: 0,
-          duration: 6800,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: useNative,
-        }),
-      ]),
-    );
-    loopA.start();
-    loopB.start();
-    return () => {
-      loopA.stop();
-      loopB.stop();
-    };
-  }, [drift, reduced, sway]);
+    loop.start();
+    return () => loop.stop();
+  }, [reduced, sway]);
 
   const leftRotate = sway.interpolate({
     inputRange: [-1, 1],
-    outputRange: ['-2.5deg', '2.8deg'],
+    outputRange: ['-2.2deg', '2.5deg'],
   });
   const rightRotate = sway.interpolate({
     inputRange: [-1, 1],
-    outputRange: ['2.6deg', '-2.4deg'],
-  });
-  const leafX = drift.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 26],
-  });
-  const leafY = drift.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 18],
-  });
-  const leafRot = drift.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['-12deg', '16deg'],
+    outputRange: ['2.4deg', '-2.2deg'],
   });
 
   return (
@@ -331,22 +336,15 @@ const FrameWindBranches = memo(function FrameWindBranches({
           position: 'absolute',
           top: -8,
           left: -14,
-          opacity: 0.42,
+          opacity: 0.36,
           transform: [{ rotate: leftRotate }],
         }}
       >
-        <Svg width={170} height={110} viewBox="0 0 170 110">
+        <Svg width={165} height={105} viewBox="0 0 170 110">
           <Path
             d="M-8 8 C 36 20, 76 38, 124 72"
             stroke={botanical.barkMid}
             strokeWidth={3.8}
-            strokeLinecap="round"
-            fill="none"
-          />
-          <Path
-            d="M58 31 C 74 18, 96 16, 114 25"
-            stroke={botanical.barkLight}
-            strokeWidth={2}
             strokeLinecap="round"
             fill="none"
           />
@@ -358,11 +356,6 @@ const FrameWindBranches = memo(function FrameWindBranches({
             d="M94 52 C 108 44, 121 50, 118 63 C 105 63, 96 58, 94 52 Z"
             fill={botanical.leafBright}
           />
-          <Path
-            d="M114 25 C 128 19, 139 26, 134 38 C 122 37, 115 31, 114 25 Z"
-            fill={botanical.sapGold}
-            opacity={0.85}
-          />
         </Svg>
       </Animated.View>
 
@@ -371,11 +364,11 @@ const FrameWindBranches = memo(function FrameWindBranches({
           position: 'absolute',
           top: -10,
           right: -14,
-          opacity: 0.42,
+          opacity: 0.36,
           transform: [{ rotate: rightRotate }],
         }}
       >
-        <Svg width={180} height={116} viewBox="0 0 180 116">
+        <Svg width={175} height={110} viewBox="0 0 180 116">
           <Path
             d="M188 10 C 142 22, 100 42, 52 78"
             stroke={botanical.barkMid}
@@ -393,27 +386,6 @@ const FrameWindBranches = memo(function FrameWindBranches({
           />
         </Svg>
       </Animated.View>
-
-      <Animated.View
-        style={{
-          position: 'absolute',
-          top: 68,
-          left: 112,
-          opacity: 0.45,
-          transform: [
-            { translateX: leafX },
-            { translateY: leafY },
-            { rotate: leafRot },
-          ],
-        }}
-      >
-        <Svg width={24} height={24} viewBox="0 0 24 24">
-          <Path
-            d="M4 18 C 5 9, 13 4, 20 6 C 19 14, 12 19, 4 18 Z"
-            fill={botanical.sapGold}
-          />
-        </Svg>
-      </Animated.View>
     </View>
   );
 });
@@ -423,7 +395,9 @@ export function TreeCanvas({
   viewport,
   transform,
   selected,
+  focusedBranchId,
   collapsed,
+  treeName,
   onSelect,
   onChange,
 }: {
@@ -431,17 +405,22 @@ export function TreeCanvas({
   viewport: Viewport;
   transform: TreeTransform;
   selected?: string;
+  focusedBranchId?: string;
   collapsed: ReadonlySet<string>;
+  treeName?: string;
   onSelect: (id: string) => void;
   onChange: (transform: TreeTransform) => void;
 }) {
   const { theme } = useTheme();
   const reduced = useReducedMotion();
-  const bounds = viewBounds(viewport, transform, 120);
+  const bounds = viewBounds(viewport, transform, 150);
   const visible = inView(layout.rows, bounds);
   const actualBounds = viewBounds(viewport, transform, 0);
   const { colors, botanical } = theme;
   const scale = transform.scale;
+
+  const selectedPos = selected ? layout.positions.get(selected) : undefined;
+  const activeBranchId = focusedBranchId ?? selectedPos?.branchId;
 
   const highlightedRelatives = useMemo(() => {
     const related = new Set<string>();
@@ -458,7 +437,10 @@ export function TreeCanvas({
   }, [layout.lines, selected]);
 
   const { x: tx, groundY, splitY, boughs } = layout.trunk;
-  const trunkHeight = Math.max(54, groundY - splitY);
+  const trunkHeight = Math.max(64, groundY - splitY);
+  const cleanTitle = treeName?.trim();
+  const scrollX = tx + 175;
+  const scrollY = groundY - 76;
 
   return (
     <TreeGestureSurface
@@ -473,81 +455,115 @@ export function TreeCanvas({
           <G
             transform={`translate(${transform.x} ${transform.y}) scale(${scale})`}
           >
-            {/* Swaying canopy foliage clouds & living trunk/node leaf shoots */}
+            {/* Curved Generation Guide Arcs ('Gen 1', 'Gen 2', 'Gen 3'...) */}
+            {layout.generationArcs.map((arc) => (
+              <G key={`gen-arc-${arc.generation}`} opacity={0.34}>
+                <Path
+                  d={arc.path}
+                  fill="none"
+                  stroke={botanical.barkLight}
+                  strokeWidth={1.2}
+                  strokeDasharray="4 8"
+                />
+                {scale >= 0.28 && (
+                  <SvgText
+                    x={arc.labelPoint.x}
+                    y={arc.labelPoint.y}
+                    fill={colors.muted}
+                    fontSize={11}
+                    fontWeight="700"
+                  >
+                    {arc.generation === 1
+                      ? 'Gen 1 · Roots'
+                      : `Gen ${arc.generation}`}
+                  </SvgText>
+                )}
+              </G>
+            ))}
+
+            {/* Swaying canopy clouds & lush botanical leafy crown twigs */}
             <SwayingWorldCanopy
               canopy={layout.canopy}
-              visibleNodes={visible}
+              crownTwigs={layout.crownTwigs}
               bounds={bounds}
               trunkX={tx}
               trunkSplitY={splitY}
               groundY={groundY}
+              focusedBranchId={focusedBranchId}
               reduced={reduced}
             />
 
-            {/* Earthen moss mound & deep spreading oak roots */}
+            {/* Earthen moss mound, deep roots, sculpted oak trunk & Family Scroll Cartouche */}
             {layout.rows.length > 0 && (
               <G>
                 <Ellipse
                   cx={tx}
                   cy={groundY + 14}
-                  rx={245}
-                  ry={28}
+                  rx={275}
+                  ry={30}
                   fill={botanical.earthMoss}
                   opacity={0.22}
                 />
                 <Ellipse
                   cx={tx}
                   cy={groundY + 18}
-                  rx={165}
-                  ry={16}
+                  rx={185}
+                  ry={17}
                   fill={botanical.earthSoil}
-                  opacity={0.28}
+                  opacity={0.3}
                 />
 
-                {/* Sculpted filled oak trunk flaring into roots */}
+                {/* Sculpted filled oak trunk flaring into spreading roots */}
                 <Path
-                  d={`M ${tx - 26} ${splitY} C ${tx - 28} ${splitY + trunkHeight * 0.45}, ${tx - 44} ${groundY - 22}, ${tx - 128} ${groundY + 10} C ${tx - 82} ${groundY + 8}, ${tx - 48} ${groundY - 2}, ${tx - 32} ${groundY + 14} C ${tx - 18} ${groundY + 4}, ${tx - 8} ${groundY + 6}, ${tx} ${groundY + 18} C ${tx + 10} ${groundY + 6}, ${tx + 20} ${groundY + 4}, ${tx + 34} ${groundY + 14} C ${tx + 50} ${groundY - 2}, ${tx + 84} ${groundY + 8}, ${tx + 130} ${groundY + 10} C ${tx + 44} ${groundY - 22}, ${tx + 28} ${splitY + trunkHeight * 0.45}, ${tx + 26} ${splitY} Z`}
+                  d={`M ${tx - 32} ${splitY} C ${tx - 34} ${splitY + trunkHeight * 0.45}, ${tx - 54} ${groundY - 24}, ${tx - 152} ${groundY + 12} C ${tx - 98} ${groundY + 9}, ${tx - 58} ${groundY - 3}, ${tx - 38} ${groundY + 15} C ${tx - 22} ${groundY + 4}, ${tx - 10} ${groundY + 6}, ${tx} ${groundY + 20} C ${tx + 12} ${groundY + 6}, ${tx + 24} ${groundY + 4}, ${tx + 40} ${groundY + 15} C ${tx + 60} ${groundY - 3}, ${tx + 100} ${groundY + 9}, ${tx + 154} ${groundY + 12} C ${tx + 54} ${groundY - 24}, ${tx + 34} ${splitY + trunkHeight * 0.45}, ${tx + 32} ${splitY} Z`}
                   fill={botanical.barkMid}
                   stroke={botanical.barkDark}
-                  strokeWidth={2.2}
+                  strokeWidth={2.4}
                   strokeLinejoin="round"
                 />
 
-                {/* Spreading deep root tendrils */}
+                {/* Deep root tendrils */}
                 <Path
-                  d={`M ${tx - 78} ${groundY - 1} C ${tx - 120} ${groundY + 10}, ${tx - 162} ${groundY + 18}, ${tx - 204} ${groundY + 22} M ${tx + 78} ${groundY - 1} C ${tx + 120} ${groundY + 10}, ${tx + 162} ${groundY + 18}, ${tx + 204} ${groundY + 22} M ${tx - 24} ${groundY + 8} C ${tx - 44} ${groundY + 20}, ${tx - 68} ${groundY + 26}, ${tx - 96} ${groundY + 30} M ${tx + 24} ${groundY + 8} C ${tx + 44} ${groundY + 20}, ${tx + 68} ${groundY + 26}, ${tx + 96} ${groundY + 30}`}
+                  d={`M ${tx - 92} ${groundY - 1} C ${tx - 140} ${groundY + 11}, ${tx - 186} ${groundY + 19}, ${tx - 232} ${groundY + 24} M ${tx + 92} ${groundY - 1} C ${tx + 140} ${groundY + 11}, ${tx + 186} ${groundY + 19}, ${tx + 232} ${groundY + 24} M ${tx - 28} ${groundY + 9} C ${tx - 52} ${groundY + 22}, ${tx - 78} ${groundY + 28}, ${tx - 110} ${groundY + 32} M ${tx + 28} ${groundY + 9} C ${tx + 52} ${groundY + 22}, ${tx + 78} ${groundY + 28}, ${tx + 110} ${groundY + 32}`}
                   fill="none"
                   stroke={botanical.barkDark}
-                  strokeWidth={4.2}
+                  strokeWidth={4.5}
                   strokeLinecap="round"
-                  opacity={0.78}
+                  opacity={0.8}
                 />
 
                 {/* Bark grain ridges & heartwood knot */}
                 <Path
-                  d={`M ${tx - 11} ${splitY + 6} C ${tx - 13} ${splitY + trunkHeight * 0.45}, ${tx - 18} ${groundY - 18}, ${tx - 38} ${groundY + 4} M ${tx + 10} ${splitY + 8} C ${tx + 12} ${splitY + trunkHeight * 0.48}, ${tx + 18} ${groundY - 18}, ${tx + 38} ${groundY + 4} M ${tx} ${splitY + 12} C ${tx - 2} ${splitY + trunkHeight * 0.52}, ${tx + 2} ${groundY - 22}, ${tx} ${groundY + 8}`}
+                  d={`M ${tx - 13} ${splitY + 6} C ${tx - 15} ${splitY + trunkHeight * 0.45}, ${tx - 22} ${groundY - 18}, ${tx - 46} ${groundY + 4} M ${tx + 12} ${splitY + 8} C ${tx + 14} ${splitY + trunkHeight * 0.48}, ${tx + 22} ${groundY - 18}, ${tx + 46} ${groundY + 4} M ${tx} ${splitY + 12} C ${tx - 2} ${splitY + trunkHeight * 0.52}, ${tx + 2} ${groundY - 22}, ${tx} ${groundY + 10}`}
                   fill="none"
                   stroke={botanical.barkLight}
-                  strokeWidth={2}
+                  strokeWidth={2.1}
                   strokeLinecap="round"
-                  opacity={0.62}
+                  opacity={0.64}
                 />
                 <Ellipse
-                  cx={tx + 4}
-                  cy={splitY + trunkHeight * 0.46}
-                  rx={5.5}
-                  ry={8.5}
+                  cx={tx + 5}
+                  cy={splitY + trunkHeight * 0.48}
+                  rx={6}
+                  ry={9.5}
                   fill={botanical.barkDark}
                   stroke={botanical.barkLight}
-                  strokeWidth={1.2}
-                  opacity={0.75}
+                  strokeWidth={1.3}
+                  opacity={0.78}
                 />
 
-                {/* Primary structural boughs rising from trunk to founding ancestors */}
+                {/* Primary cradle boughs supporting the founding couple atop the trunk */}
                 {boughs
                   .filter((bough) => overlaps(bough.bounds, bounds))
                   .map((bough) => (
                     <G key={bough.id}>
+                      <Path
+                        d={bough.path}
+                        fill="none"
+                        stroke={botanical.barkDark}
+                        strokeWidth={bough.weight + 2.4}
+                        strokeLinecap="round"
+                      />
                       <Path
                         d={bough.path}
                         fill="none"
@@ -559,72 +575,146 @@ export function TreeCanvas({
                         d={bough.path}
                         fill="none"
                         stroke={botanical.barkLight}
-                        strokeWidth={bough.weight * 0.34}
+                        strokeWidth={bough.weight * 0.32}
                         strokeLinecap="round"
                         opacity={0.65}
                       />
                     </G>
                   ))}
+
+                {/* Heirloom Parchment Scroll Cartouche beside the trunk (like 'Семейство Геновски') */}
+                {Boolean(cleanTitle) && (
+                  <G opacity={0.95}>
+                    <Rect
+                      x={scrollX - 8}
+                      y={scrollY - 6}
+                      width={12}
+                      height={74}
+                      rx={6}
+                      fill={botanical.barkLight}
+                      stroke={botanical.barkDark}
+                      strokeWidth={1.6}
+                    />
+                    <Rect
+                      x={scrollX + 244}
+                      y={scrollY - 6}
+                      width={12}
+                      height={74}
+                      rx={6}
+                      fill={botanical.barkLight}
+                      stroke={botanical.barkDark}
+                      strokeWidth={1.6}
+                    />
+                    <Rect
+                      x={scrollX}
+                      y={scrollY}
+                      width={248}
+                      height={62}
+                      rx={6}
+                      fill={colors.surface}
+                      stroke={botanical.barkMid}
+                      strokeWidth={1.8}
+                    />
+                    <Path
+                      d={`M ${scrollX + 10} ${scrollY + 8} H ${scrollX + 238} M ${scrollX + 10} ${scrollY + 54} H ${scrollX + 238}`}
+                      stroke={botanical.sapGold}
+                      strokeWidth={1}
+                      opacity={0.65}
+                    />
+                    <SvgText
+                      x={scrollX + 124}
+                      y={scrollY + 25}
+                      fill={colors.accent}
+                      fontSize={9.5}
+                      fontWeight="700"
+                      letterSpacing={1.2}
+                      textAnchor="middle"
+                    >
+                      FAMILY LINEAGE
+                    </SvgText>
+                    <SvgText
+                      x={scrollX + 124}
+                      y={scrollY + 44}
+                      fill={colors.text}
+                      fontSize={13}
+                      fontWeight="700"
+                      fontFamily="Georgia, serif"
+                      textAnchor="middle"
+                    >
+                      {cleanTitle && cleanTitle.length > 32
+                        ? `${cleanTitle.slice(0, 31)}…`
+                        : cleanTitle}
+                    </SvgText>
+                  </G>
+                )}
               </G>
             )}
 
-            {/* Organic curved wooden family branches & glowing lineage sap */}
-            {layout.lines
-              .filter((line) => overlaps(line.bounds, bounds))
-              .map(({ connection, organicPath, branchWeight, uncertain }) => {
-                const [a, b] = endpoints(connection);
-                const isDirectLineage =
-                  Boolean(selected) && (a === selected || b === selected);
-                const isPartner = connection.category === 'partnership';
-                const dashed = uncertain
-                  ? '4 6'
-                  : connection.category === 'other' ||
-                      (connection.category === 'parent' &&
-                        connection.kind === 'step')
-                    ? '9 5'
-                    : undefined;
+            {/* Deduplicated Forked Wooden Limbs ('Дърво по клони' — zero crossing wires!) */}
+            {layout.woodenLimbs
+              .filter((limb) => overlaps(limb.bounds, bounds))
+              .map((limb) => {
+                const isDirectSelected =
+                  Boolean(selected) && limb.memberIds.includes(selected!);
+                const inFocusedBranch =
+                  Boolean(activeBranchId) && limb.branchId === activeBranchId;
+                const dimmed =
+                  Boolean(focusedBranchId) &&
+                  Boolean(limb.branchId) &&
+                  limb.branchId !== focusedBranchId;
+                const branchTint = branchAccentColor(limb.branchIndex);
 
                 return (
-                  <G key={`${connection.category}-${connection.id}`}>
-                    {isDirectLineage && (
+                  <G
+                    key={limb.id}
+                    opacity={dimmed ? 0.24 : limb.uncertain ? 0.68 : 1}
+                  >
+                    {(isDirectSelected ||
+                      (Boolean(focusedBranchId) && inFocusedBranch)) && (
                       <Path
-                        d={organicPath}
+                        d={limb.path}
                         fill="none"
-                        stroke={botanical.sapGold}
-                        strokeWidth={branchWeight + 7}
-                        opacity={0.32}
+                        stroke={branchTint ?? botanical.sapGold}
+                        strokeWidth={limb.weight + 8}
+                        opacity={0.26}
+                        strokeLinecap="round"
+                      />
+                    )}
+                    {!limb.dashed && (
+                      <Path
+                        d={limb.path}
+                        fill="none"
+                        stroke={botanical.barkDark}
+                        strokeWidth={limb.weight + 2.2}
                         strokeLinecap="round"
                       />
                     )}
                     <Path
-                      d={organicPath}
+                      d={limb.path}
                       fill="none"
                       stroke={
-                        isPartner
+                        limb.dashed
                           ? botanical.sapGold
-                          : isDirectLineage
+                          : isDirectSelected
                             ? botanical.barkDark
                             : botanical.barkMid
                       }
-                      strokeWidth={branchWeight}
-                      strokeDasharray={dashed}
-                      opacity={uncertain ? 0.68 : 0.96}
+                      strokeWidth={limb.weight}
+                      strokeDasharray={limb.dashed}
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
-                    {!dashed && (
+                    {!limb.dashed && (
                       <Path
-                        d={organicPath}
+                        d={limb.path}
                         fill="none"
                         stroke={
-                          isDirectLineage
+                          isDirectSelected
                             ? botanical.sapGold
-                            : isPartner
-                              ? colors.surface
-                              : botanical.barkLight
+                            : (branchTint ?? botanical.barkLight)
                         }
-                        strokeWidth={Math.max(1.3, branchWeight * 0.34)}
-                        opacity={isDirectLineage ? 0.92 : 0.58}
+                        strokeWidth={Math.max(1.4, limb.weight * 0.3)}
+                        opacity={isDirectSelected ? 0.92 : 0.52}
                         strokeLinecap="round"
                       />
                     )}
@@ -632,27 +722,51 @@ export function TreeCanvas({
                 );
               })}
 
-            {/* Hand-drawn style '+' partner union medallions */}
+            {/* Unified Couple Frames & '+' Partner Union Medallions */}
             {layout.unions
               .filter((union) => overlaps(union.bounds, bounds))
               .map((union) => {
                 const activeUnion =
                   selected === union.aId || selected === union.bId;
+                const dimmed =
+                  Boolean(focusedBranchId) &&
+                  Boolean(union.branchId) &&
+                  union.branchId !== focusedBranchId;
+                const branchColor =
+                  branchAccentColor(union.branchIndex) ?? botanical.sapGold;
                 return (
-                  <G key={`union-${union.id}`}>
+                  <G key={`union-${union.id}`} opacity={dimmed ? 0.28 : 1}>
+                    {/* Subtle shared couple cradle plaque uniting the pair */}
+                    <Rect
+                      x={union.coupleBox.x}
+                      y={union.coupleBox.y}
+                      width={union.coupleBox.width}
+                      height={union.coupleBox.height}
+                      rx={18}
+                      fill={botanical.leafTint}
+                      stroke={activeUnion ? botanical.sapGold : branchColor}
+                      strokeWidth={activeUnion ? 2 : 1.2}
+                      strokeOpacity={activeUnion ? 0.85 : 0.38}
+                    />
+                    {/* Central bridge & '+' seal between partners */}
+                    <Path
+                      d={`M ${union.x - 10} ${union.y} H ${union.x + 10}`}
+                      stroke={botanical.sapGold}
+                      strokeWidth={3}
+                    />
                     <Circle
                       cx={union.x}
                       cy={union.y}
-                      r={activeUnion ? 14 : 11.5}
+                      r={activeUnion ? 12 : 10.5}
                       fill={colors.surface}
                       stroke={botanical.sapGold}
-                      strokeWidth={activeUnion ? 2.6 : 2}
+                      strokeWidth={activeUnion ? 2.4 : 1.9}
                       strokeDasharray={union.former ? '3 3' : undefined}
                     />
                     <Path
-                      d={`M ${union.x - 4.5} ${union.y} H ${union.x + 4.5} M ${union.x} ${union.y - 4.5} V ${union.y + 4.5}`}
+                      d={`M ${union.x - 4} ${union.y} H ${union.x + 4} M ${union.x} ${union.y - 4} V ${union.y + 4}`}
                       stroke={colors.accent}
-                      strokeWidth={2}
+                      strokeWidth={1.9}
                       strokeLinecap="round"
                     />
                   </G>
@@ -662,13 +776,27 @@ export function TreeCanvas({
         </Svg>
       </View>
 
-      {/* Oval leaf-cradled botanical medallions for relatives */}
-      {visible.map(({ person, generation, x, y, width, height }) => {
+      {/* Parchment Family Plaques arranged by branch ('клон') */}
+      {visible.map((node) => {
+        const {
+          person,
+          generation,
+          x,
+          y,
+          width,
+          height,
+          branchId,
+          branchIndex,
+        } = node;
         const active = selected === person.id;
         const related = !active && highlightedRelatives.has(person.id);
+        const dimmed =
+          Boolean(focusedBranchId) &&
+          Boolean(branchId) &&
+          branchId !== focusedBranchId;
         const fold = collapsed.has(person.id);
         const onScreen = overlaps(actualBounds, { x, y, width, height });
-        const radius = (height * scale) / 2;
+        const branchColor = branchAccentColor(branchIndex) ?? colors.primary;
 
         return (
           <LinkPressable
@@ -690,95 +818,106 @@ export function TreeCanvas({
               top: y * scale + transform.y,
               width: width * scale,
               height: height * scale,
+              opacity: dimmed ? 0.34 : 1,
               backgroundColor: active ? colors.surface : colors.background,
-              borderRadius: radius,
+              borderRadius: 14 * scale,
               borderWidth: active
-                ? Math.max(2, 2.6 * scale)
+                ? Math.max(2, 2.5 * scale)
                 : related
                   ? Math.max(1.5, 1.8 * scale)
-                  : Math.max(1, 1.4 * scale),
+                  : Math.max(1, 1.3 * scale),
+              borderTopWidth: Math.max(2.5, 3.6 * scale),
               borderColor: active
                 ? botanical.sapGold
                 : related
-                  ? colors.primary
+                  ? branchColor
                   : botanical.barkLight,
+              borderTopColor: active ? botanical.sapGold : branchColor,
               ...(Platform.OS === 'web'
                 ? {
                     boxShadow: active
-                      ? `0px 0px 0px ${Math.max(2, 4 * scale)}px ${botanical.sapGlow}, 0px 8px 20px rgba(23, 43, 33, 0.18)`
-                      : '0px 4px 12px rgba(36, 28, 18, 0.10)',
+                      ? `0px 0px 0px ${Math.max(2, 4 * scale)}px ${botanical.sapGlow}, 0px 8px 20px rgba(23, 43, 33, 0.20)`
+                      : '0px 4px 11px rgba(36, 28, 18, 0.11)',
                   }
                 : {}),
               alignItems: 'center',
               justifyContent: 'center',
               flexDirection: 'row',
-              gap: 8 * scale,
-              paddingHorizontal: 10 * scale,
+              gap: 6 * scale,
+              paddingHorizontal: 7 * scale,
               overflow: 'hidden',
             }}
           >
-            {scale >= 0.34 && (
+            {scale >= 0.42 && (
               <View
                 style={{
-                  width: 34 * scale,
-                  height: 34 * scale,
-                  minWidth: 14,
-                  minHeight: 14,
+                  width: 25 * scale,
+                  height: 25 * scale,
+                  minWidth: 12,
+                  minHeight: 12,
                   borderRadius: 999,
-                  borderWidth: Math.max(1, 1.3 * scale),
-                  borderColor: active ? botanical.sapGold : colors.border,
+                  borderWidth: Math.max(1, 1.1 * scale),
+                  borderColor: active ? botanical.sapGold : branchColor,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  backgroundColor: active ? colors.primary : botanical.leafTint,
+                  backgroundColor: active ? branchColor : botanical.leafTint,
                 }}
               >
                 <Type
                   variant="label"
                   style={{
-                    color: active ? colors.onPrimary : colors.primary,
+                    color: active ? '#FFFFFF' : branchColor,
                     fontFamily: theme.typography.heading.fontFamily,
-                    fontSize: Math.max(7, 13 * scale),
+                    fontSize: Math.max(7, 11 * scale),
                   }}
                 >
                   {person.name.trim().charAt(0).toLocaleUpperCase()}
                 </Type>
               </View>
             )}
-            {scale >= 0.22 && (
+            {scale >= 0.2 && (
               <View
                 style={{
                   flex: 1,
                   minWidth: 0,
-                  alignItems: scale < 0.34 ? 'center' : 'flex-start',
+                  alignItems: scale < 0.42 ? 'center' : 'flex-start',
                 }}
               >
                 <Type
                   variant="label"
-                  numberOfLines={2}
+                  numberOfLines={scale < 0.35 ? 1 : 2}
                   style={{
                     fontFamily: theme.typography.heading.fontFamily,
-                    fontSize: Math.max(7, 14.5 * scale),
-                    lineHeight: Math.max(9, 18 * scale),
-                    textAlign: scale < 0.34 ? 'center' : 'left',
+                    fontSize:
+                      scale < 0.35
+                        ? Math.max(6, 22 * scale)
+                        : Math.max(7, 13 * scale),
+                    lineHeight:
+                      scale < 0.35
+                        ? Math.max(7.5, 26 * scale)
+                        : Math.max(8.5, 15.8 * scale),
+                    textAlign: scale < 0.42 ? 'center' : 'left',
                   }}
                 >
-                  {person.name}
+                  {scale < 0.35
+                    ? person.name.trim().split(/\s+/)[0]
+                    : person.name}
                 </Type>
-                {scale >= 0.45 && (
+                {scale >= 0.46 && (
                   <Type
                     tone={fold ? 'accent' : 'muted'}
                     numberOfLines={1}
                     style={{
-                      fontSize: Math.max(7, 10.8 * scale),
-                      lineHeight: Math.max(9, 14 * scale),
-                      textAlign: scale < 0.34 ? 'center' : 'left',
+                      fontSize: Math.max(6.5, 10 * scale),
+                      lineHeight: Math.max(8, 13 * scale),
+                      textAlign: scale < 0.42 ? 'center' : 'left',
                     }}
                   >
                     {fold
-                      ? 'Branch folded · tap to select'
-                      : person.lifespan ||
-                        person.subtitle ||
-                        `Gen ${generation}`}
+                      ? 'Branch folded'
+                      : person.lifespan
+                        ? `${person.lifespan} · G${generation}`
+                        : person.subtitle || `Gen ${generation}`}
                   </Type>
                 )}
               </View>

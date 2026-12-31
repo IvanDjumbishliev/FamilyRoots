@@ -13,6 +13,10 @@ export type Rectangle = Point & { width: number; height: number };
 export type PositionedPerson = Rectangle & {
   person: TreePerson;
   generation: number;
+  branchId?: string;
+  branchIndex?: number;
+  coupleUnitId?: string;
+  partnerRole?: 'left' | 'right' | 'single';
 };
 export type TreeLine = {
   connection: Connection;
@@ -30,6 +34,37 @@ export type PartnerUnion = {
   y: number;
   former: boolean;
   uncertain: boolean;
+  branchId?: string;
+  branchIndex?: number;
+  coupleBox: Rectangle;
+  bounds: Rectangle;
+};
+export type WoodenLimb = {
+  id: string;
+  path: string;
+  weight: number;
+  generation: number;
+  branchId?: string;
+  branchIndex?: number;
+  memberIds: readonly string[];
+  dashed?: string;
+  uncertain?: boolean;
+  bounds: Rectangle;
+};
+export type LeafGlyph = {
+  x: number;
+  y: number;
+  angle: number;
+  scale: number;
+  tone: 'deep' | 'mid' | 'bright' | 'gold';
+};
+export type CrownTwig = {
+  id: string;
+  path: string;
+  weight: number;
+  swayGroup: 0 | 1;
+  branchId?: string;
+  leaves: readonly LeafGlyph[];
   bounds: Rectangle;
 };
 export type TrunkBough = {
@@ -47,15 +82,35 @@ export type CanopyCluster = {
   tone: 'deep' | 'mid' | 'bright';
   swayGroup: 0 | 1;
 };
+export type MajorBranch = {
+  id: string;
+  index: number;
+  label: string;
+  founderIds: readonly string[];
+  memberIds: ReadonlySet<string>;
+  anchor: Point;
+};
+export type GenerationArc = {
+  generation: number;
+  path: string;
+  labelPoint: Point;
+};
 export type TreeTransform = Point & { scale: number };
 export type Viewport = { width: number; height: number };
 
-const cardWidth = 168;
-const cardHeight = 72;
-const columnStep = 220;
-const rowStep = 156;
-const margin = 44;
-const trunkReserve = 148;
+const cardWidth = 148;
+const cardHeight = 68;
+const coupleGap = 16;
+const siblingUnitGap = 28;
+const majorBranchGap = 86;
+const generationRise = 164;
+const margin = 52;
+const trunkReserve = 176;
+const maxCanvasWidth = 1940;
+
+function round(n: number) {
+  return Math.round(n * 10) / 10;
+}
 
 function usableParent(connection: Connection) {
   return (
@@ -139,7 +194,6 @@ export function visiblePeople(
   }
   walk(starts);
   if (full) {
-    // Keep isolated cyclic components from older/imported data navigable.
     const allReachable = new Set<string>();
     const queue = [...starts.filter((id) => !incoming.get(id)?.size)];
     for (let index = 0; index < queue.length; index++) {
@@ -175,34 +229,33 @@ function generations(tree: TreeIndex) {
     }
   }
 
-  // Align married-in co-parents (who have no recorded parents of their own)
-  // directly one generation below their oldest child so couples share a limb.
-  for (const id of tree.byId.keys()) {
-    if ((tree.parents.get(id)?.size ?? 0) > 0 || !rank.has(id)) continue;
-    const childRanks = [...(tree.children.get(id) ?? [])]
-      .map((child) => rank.get(child))
-      .filter((value): value is number => value !== undefined);
-    if (childRanks.length) {
-      const naturalRank = Math.min(...childRanks) - 1;
-      if (naturalRank > (rank.get(id) ?? 1)) {
-        rank.set(id, naturalRank);
+  for (let pass = 0; pass < 2; pass++) {
+    for (const id of tree.byId.keys()) {
+      if ((tree.parents.get(id)?.size ?? 0) > 0 || !rank.has(id)) continue;
+      const childRanks = [...(tree.children.get(id) ?? [])]
+        .map((child) => rank.get(child))
+        .filter((value): value is number => value !== undefined);
+      if (childRanks.length) {
+        const naturalRank = Math.min(...childRanks) - 1;
+        if (naturalRank > (rank.get(id) ?? 1)) {
+          rank.set(id, naturalRank);
+        }
       }
     }
-  }
 
-  // Align childless rootless spouses to their partner's generation.
-  for (const link of tree.connections) {
-    if (link.category !== 'partnership') continue;
-    for (const [self, spouse] of [
-      [link.a, link.b],
-      [link.b, link.a],
-    ]) {
-      if (
-        (tree.parents.get(self)?.size ?? 0) === 0 &&
-        (tree.children.get(self)?.size ?? 0) === 0 &&
-        rank.has(spouse)
-      ) {
-        rank.set(self, Math.max(rank.get(self) ?? 1, rank.get(spouse)!));
+    for (const link of tree.connections) {
+      if (link.category !== 'partnership') continue;
+      for (const [self, spouse] of [
+        [link.a, link.b],
+        [link.b, link.a],
+      ]) {
+        if (
+          (tree.parents.get(self)?.size ?? 0) === 0 &&
+          (tree.children.get(self)?.size ?? 0) === 0 &&
+          rank.has(spouse)
+        ) {
+          rank.set(self, Math.max(rank.get(self) ?? 1, rank.get(spouse)!));
+        }
       }
     }
   }
@@ -210,160 +263,260 @@ function generations(tree: TreeIndex) {
   return rank;
 }
 
-function pathFor(
+type FamilyUnit = {
+  id: string;
+  members: TreePerson[];
+  partnerLink?: Connection & { category: 'partnership' };
+  generation: number;
+  width: number;
+  height: number;
+  parentUnit?: FamilyUnit;
+  children: FamilyUnit[];
+  subtreeSpan: number;
+  centerX: number;
+  y: number;
+  branchId?: string;
+  branchIndex?: number;
+};
+
+function segmentHitsCard(p1: Point, p2: Point, box: Rectangle): boolean {
+  const minX = Math.min(p1.x, p2.x);
+  const maxX = Math.max(p1.x, p2.x);
+  const minY = Math.min(p1.y, p2.y);
+  const maxY = Math.max(p1.y, p2.y);
+  return (
+    minX <= box.x + box.width - 1 &&
+    maxX >= box.x + 1 &&
+    minY <= box.y + box.height - 1 &&
+    maxY >= box.y + 1
+  );
+}
+
+function polylineHitsNonEndpoints(
+  pts: readonly Point[],
+  allBoxes: readonly PositionedPerson[],
+  ignoreIds: ReadonlySet<string>,
+): boolean {
+  for (let i = 1; i < pts.length; i++) {
+    for (const node of allBoxes) {
+      if (ignoreIds.has(node.person.id)) continue;
+      if (segmentHitsCard(pts[i - 1], pts[i], node)) return true;
+    }
+  }
+  return false;
+}
+
+function buildSafePolylinePath(
   a: PositionedPerson,
   b: PositionedPerson,
   link: Connection,
   offset: number,
+  allNodes: readonly PositionedPerson[],
+  diagramWidth: number,
 ): Point[] {
-  const from = a.x + a.width / 2 + offset;
-  const to = b.x + b.width / 2 + offset;
-  if (link.category === 'parent' && a.y < b.y) {
-    const sourceY = a.y + a.height;
-    const topLane = sourceY + 22 + offset;
-    const bottomLane = b.y - 20 - offset;
-    const channel = b.x - 16 - offset;
-    return a.x === b.x && b.y - a.y === rowStep
-      ? [
-          { x: from, y: sourceY },
-          { x: to, y: b.y },
-        ]
-      : [
-          { x: from, y: sourceY },
-          { x: from, y: topLane },
-          { x: channel, y: topLane },
-          { x: channel, y: bottomLane },
-          { x: to, y: bottomLane },
-          { x: to, y: b.y },
-        ];
-  }
-  const lane = (link.category === 'partnership' ? 18 : 30) + offset;
-  if (a.y === b.y) {
-    return [
-      { x: from, y: a.y },
-      { x: from, y: a.y - lane },
-      { x: to, y: b.y - lane },
-      { x: to, y: b.y },
+  const ignore = new Set([a.person.id, b.person.id]);
+  const ax = round(a.x + a.width / 2 + offset);
+  const bx = round(b.x + b.width / 2 + offset);
+
+  if (link.category === 'parent' && a.y > b.y) {
+    const start: Point = { x: ax, y: a.y };
+    const end: Point = { x: bx, y: b.y + b.height };
+    const midY = round((start.y + end.y) / 2 - offset);
+    const directCandidates: Point[][] = [
+      [start, { x: ax, y: midY }, { x: bx, y: midY }, end],
+      [
+        start,
+        { x: ax, y: round(start.y - 18 - offset) },
+        { x: round(b.x - 16 - offset), y: round(start.y - 18 - offset) },
+        { x: round(b.x - 16 - offset), y: round(end.y + 18 + offset) },
+        { x: bx, y: round(end.y + 18 + offset) },
+        end,
+      ],
+      [
+        start,
+        { x: ax, y: round(start.y - 18 - offset) },
+        {
+          x: round(b.x + b.width + 16 + offset),
+          y: round(start.y - 18 - offset),
+        },
+        {
+          x: round(b.x + b.width + 16 + offset),
+          y: round(end.y + 18 + offset),
+        },
+        { x: bx, y: round(end.y + 18 + offset) },
+        end,
+      ],
+      [
+        start,
+        { x: ax, y: round(start.y - 16 - offset) },
+        { x: round(14 + offset), y: round(start.y - 16 - offset) },
+        { x: round(14 + offset), y: round(end.y + 16 + offset) },
+        { x: bx, y: round(end.y + 16 + offset) },
+        end,
+      ],
+      [
+        start,
+        { x: ax, y: round(start.y - 16 - offset) },
+        {
+          x: round(diagramWidth - 14 - offset),
+          y: round(start.y - 16 - offset),
+        },
+        { x: round(diagramWidth - 14 - offset), y: round(end.y + 16 + offset) },
+        { x: bx, y: round(end.y + 16 + offset) },
+        end,
+      ],
     ];
+    for (const candidate of directCandidates) {
+      if (!polylineHitsNonEndpoints(candidate, allNodes, ignore)) {
+        return candidate;
+      }
+    }
+    return directCandidates[3];
   }
-  const channel = b.x - 30 - offset;
+
+  const start: Point = { x: ax, y: a.y + a.height };
+  const end: Point = { x: bx, y: b.y + b.height };
+  const laneY = round(Math.max(start.y, end.y) + 18 + offset);
+  const sameRow: Point[] = [
+    start,
+    { x: ax, y: laneY },
+    { x: bx, y: laneY },
+    end,
+  ];
+  if (!polylineHitsNonEndpoints(sameRow, allNodes, ignore)) return sameRow;
   return [
-    { x: from, y: a.y },
-    { x: from, y: a.y - lane },
-    { x: channel, y: a.y - lane },
-    { x: channel, y: b.y - lane },
-    { x: to, y: b.y - lane },
-    { x: to, y: b.y },
+    start,
+    { x: ax, y: round(start.y + 16 + offset) },
+    { x: round(14 + offset), y: round(start.y + 16 + offset) },
+    { x: round(14 + offset), y: round(end.y + 16 + offset) },
+    { x: bx, y: round(end.y + 16 + offset) },
+    end,
   ];
 }
 
-function round(n: number) {
-  return Math.round(n * 10) / 10;
+function cubicBounds(
+  p0: Point,
+  p1: Point,
+  p2: Point,
+  p3: Point,
+  pad = 12,
+): Rectangle {
+  const xs = [p0.x, p1.x, p2.x, p3.x];
+  const ys = [p0.y, p1.y, p2.y, p3.y];
+  const minX = Math.min(...xs) - pad;
+  const minY = Math.min(...ys) - pad;
+  return {
+    x: minX,
+    y: minY,
+    width: Math.max(...xs) + pad - minX,
+    height: Math.max(...ys) + pad - minY,
+  };
 }
 
-function buildOrganicBranchPath(
-  parentNode: PositionedPerson,
-  childNode: PositionedPerson,
-  link: Connection,
-  offset: number,
-  unionPoint?: Point,
-): { d: string; bounds: Rectangle } {
-  if (link.category === 'partnership') {
-    const left = parentNode.x <= childNode.x ? parentNode : childNode;
-    const right = parentNode.x <= childNode.x ? childNode : parentNode;
-    if (
-      Math.abs(left.y - right.y) < 6 &&
-      right.x - (left.x + left.width) < columnStep
-    ) {
-      const startX = left.x + left.width;
-      const startY = left.y + left.height / 2;
-      const endX = right.x;
-      const endY = right.y + right.height / 2;
-      const midX = (startX + endX) / 2;
-      const archY = Math.min(startY, endY) - 6 - offset * 0.5;
-      const d = `M${round(startX)},${round(startY)} Q${round(midX)},${round(archY)} ${round(endX)},${round(endY)}`;
-      const minX = Math.min(startX, endX);
-      const minY = Math.min(startY, endY, archY);
-      return {
-        d,
-        bounds: {
-          x: minX,
-          y: minY,
-          width: Math.max(1, Math.max(startX, endX) - minX),
-          height: Math.max(1, Math.max(startY, endY) - minY),
-        },
-      };
-    }
-    const sx = parentNode.x + parentNode.width / 2;
-    const sy = parentNode.y + parentNode.height / 2;
-    const tx = childNode.x + childNode.width / 2;
-    const ty = childNode.y + childNode.height / 2;
-    const bow = 36 + offset * 2;
-    const cy1 = Math.max(sy, ty) + bow;
-    const d = `M${round(sx)},${round(sy)} C${round(sx)},${round(cy1)} ${round(tx)},${round(cy1)} ${round(tx)},${round(ty)}`;
-    const minX = Math.min(sx, tx);
-    const minY = Math.min(sy, ty);
-    return {
-      d,
-      bounds: {
-        x: minX,
-        y: minY,
-        width: Math.abs(tx - sx) + 8,
-        height: Math.max(sy, ty, cy1) - minY + 8,
-      },
-    };
-  }
+function makeTwigWithLeaves(
+  id: string,
+  start: Point,
+  angleRad: number,
+  length: number,
+  curveBend: number,
+  weight: number,
+  swayGroup: 0 | 1,
+  branchId?: string,
+): CrownTwig {
+  const end: Point = {
+    x: round(start.x + Math.cos(angleRad) * length),
+    y: round(start.y + Math.sin(angleRad) * length),
+  };
+  const perpAngle = angleRad + Math.PI / 2;
+  const c1: Point = {
+    x: round(
+      start.x +
+        Math.cos(angleRad) * (length * 0.36) +
+        Math.cos(perpAngle) * curveBend,
+    ),
+    y: round(
+      start.y +
+        Math.sin(angleRad) * (length * 0.36) +
+        Math.sin(perpAngle) * curveBend,
+    ),
+  };
+  const c2: Point = {
+    x: round(
+      start.x +
+        Math.cos(angleRad) * (length * 0.72) +
+        Math.cos(perpAngle) * (curveBend * 0.55),
+    ),
+    y: round(
+      start.y +
+        Math.sin(angleRad) * (length * 0.72) +
+        Math.sin(perpAngle) * (curveBend * 0.55),
+    ),
+  };
 
-  // Ancestors sit below descendants (parentNode.y > childNode.y after inversion)
-  const growsUp = parentNode.y > childNode.y;
-  const startX = unionPoint
-    ? unionPoint.x
-    : parentNode.x + parentNode.width / 2 + offset * 0.6;
-  const startY = unionPoint
-    ? unionPoint.y
-    : growsUp
-      ? parentNode.y
-      : parentNode.y + parentNode.height;
-  const endX = childNode.x + childNode.width / 2 + offset * 0.6;
-  const endY = growsUp ? childNode.y + childNode.height : childNode.y;
+  const path = `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${end.x},${end.y}`;
+  const tones: readonly LeafGlyph['tone'][] = [
+    'deep',
+    'mid',
+    'bright',
+    'mid',
+    'gold',
+    'bright',
+    'deep',
+  ];
+  const leaves: LeafGlyph[] = [];
+  const steps = [0.28, 0.46, 0.62, 0.78, 0.92, 1.0];
+  steps.forEach((t, idx) => {
+    const mt = 1 - t;
+    const bx =
+      mt ** 3 * start.x +
+      3 * mt ** 2 * t * c1.x +
+      3 * mt * t ** 2 * c2.x +
+      t ** 3 * end.x;
+    const by =
+      mt ** 3 * start.y +
+      3 * mt ** 2 * t * c1.y +
+      3 * mt * t ** 2 * c2.y +
+      t ** 3 * end.y;
+    const side = idx % 2 === 0 ? 1 : -1;
+    const leafAngleDeg =
+      ((angleRad + (t === 1.0 ? 0 : side * 0.68)) * 180) / Math.PI;
+    leaves.push({
+      x: round(bx),
+      y: round(by),
+      angle: round(leafAngleDeg),
+      scale: round(t === 1.0 ? 1.05 : 0.78 + (idx % 3) * 0.14),
+      tone: tones[idx % tones.length],
+    });
+  });
 
-  const dy = endY - startY;
-  const dx = endX - startX;
-  const curveBow = Math.sign(dx || 1) * Math.min(22, Math.abs(dx) * 0.08);
-  const c1x = startX + curveBow;
-  const c1y = startY + dy * 0.48;
-  const c2x = endX - curveBow;
-  const c2y = startY + dy * 0.56;
-
-  const d = `M${round(startX)},${round(startY)} C${round(c1x)},${round(c1y)} ${round(c2x)},${round(c2y)} ${round(endX)},${round(endY)}`;
-  const xs = [startX, c1x, c2x, endX];
-  const ys = [startY, c1y, c2y, endY];
-  const minX = Math.min(...xs) - 8;
-  const minY = Math.min(...ys) - 8;
   return {
-    d,
-    bounds: {
-      x: minX,
-      y: minY,
-      width: Math.max(...xs) + 8 - minX,
-      height: Math.max(...ys) + 8 - minY,
-    },
+    id,
+    path,
+    weight,
+    swayGroup,
+    branchId,
+    leaves,
+    bounds: cubicBounds(start, c1, c2, end, 28),
   };
 }
 
 export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
   const rank = generations(tree);
-  const groups = new Map<number, TreePerson[]>();
+  const byGeneration = new Map<number, TreePerson[]>();
   for (const id of included) {
     const person = tree.byId.get(id);
     if (!person) continue;
     const generation = rank.get(id) ?? 1;
-    const row = groups.get(generation) ?? [];
-    row.push(person);
-    groups.set(generation, row);
+    const list = byGeneration.get(generation) ?? [];
+    list.push(person);
+    byGeneration.set(generation, list);
   }
 
-  const partners = new Map<string, string[]>();
+  // Index same-generation partnerships for building Couple Family Units.
+  const partnerLinksByPerson = new Map<
+    string,
+    (Connection & { category: 'partnership' })[]
+  >();
   for (const link of tree.connections) {
     if (
       link.category !== 'partnership' ||
@@ -372,353 +525,1069 @@ export function layoutTree(tree: TreeIndex, included: ReadonlySet<string>) {
     )
       continue;
     if ((rank.get(link.a) ?? 1) !== (rank.get(link.b) ?? 1)) continue;
-    for (const [a, b] of [
-      [link.a, link.b],
-      [link.b, link.a],
-    ]) {
-      const peers = partners.get(a) ?? [];
-      peers.push(b);
-      partners.set(a, peers);
+    for (const id of [link.a, link.b]) {
+      const list = partnerLinksByPerson.get(id) ?? [];
+      list.push(link);
+      partnerLinksByPerson.set(id, list);
     }
   }
 
-  const maxColumns = 8;
-  const columns = Math.min(
-    maxColumns,
-    Math.max(1, ...[...groups.values()].map((members) => members.length)),
-  );
-  const diagramWidth = 2 * margin + (columns - 1) * columnStep + cardWidth;
-  const positions = new Map<string, PositionedPerson>();
-  const rows: PositionedPerson[][] = [];
-  const placement = [...groups].sort(([a], [b]) => a - b);
-  const maxGeneration = Math.max(1, ...placement.map(([gen]) => gen));
-  let generationTop = margin + trunkReserve;
-  let diagramBottom = generationTop;
+  const units: FamilyUnit[] = [];
+  const unitByPerson = new Map<string, FamilyUnit>();
+  const sortedGenerations = [...byGeneration.keys()].sort((a, b) => a - b);
 
-  placement.forEach(([generation, members]) => {
-    function directParentCenter(id: string) {
-      const previous = [...(tree.parents.get(id) ?? [])]
-        .map((parent) => positions.get(parent)?.x)
-        .filter((value): value is number => value !== undefined);
-      return previous.length
-        ? previous.reduce((sum, x) => sum + x, 0) / previous.length
-        : Number.MAX_SAFE_INTEGER;
-    }
-    function parentCenter(id: string) {
-      const direct = directParentCenter(id);
-      if (Number.isFinite(direct)) return direct;
-      for (const peer of partners.get(id) ?? []) {
-        const peerCenter = directParentCenter(peer);
-        if (Number.isFinite(peerCenter)) return peerCenter + 1;
-      }
-      return direct;
-    }
-    const centers = new Map(
-      members.map((person) => [person.id, parentCenter(person.id)]),
+  for (const generation of sortedGenerations) {
+    const members = [...(byGeneration.get(generation) ?? [])].sort(
+      (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
     );
-    members.sort((a, b) => {
-      const aCenter = centers.get(a.id) ?? 0;
-      const bCenter = centers.get(b.id) ?? 0;
-      const aligned =
-        Number.isFinite(aCenter) && Number.isFinite(bCenter)
-          ? aCenter - bCenter
-          : Number.isFinite(aCenter)
-            ? -1
-            : Number.isFinite(bCenter)
-              ? 1
-              : 0;
-      return (
-        aligned || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
-      );
-    });
+    const paired = new Set<string>();
 
-    const ordered: TreePerson[] = [];
-    const seen = new Set<string>();
-    for (const member of members) {
-      const queue = [member.id];
-      for (let index = 0; index < queue.length; index++) {
-        const id = queue[index];
-        const person = tree.byId.get(id);
-        if (seen.has(id) || !person) continue;
-        seen.add(id);
-        ordered.push(person);
-        queue.push(...(partners.get(id) ?? []));
-      }
-    }
-
-    const totalWrappedRows = Math.max(
-      1,
-      Math.ceil(ordered.length / maxColumns),
-    );
-    for (let wrapIndex = 0; wrapIndex < totalWrappedRows; wrapIndex++) {
-      const slice = ordered.slice(
-        wrapIndex * maxColumns,
-        (wrapIndex + 1) * maxColumns,
+    for (const person of members) {
+      if (paired.has(person.id)) continue;
+      const candidateLinks = (partnerLinksByPerson.get(person.id) ?? []).filter(
+        (link) => {
+          const other = link.a === person.id ? link.b : link.a;
+          return !paired.has(other);
+        },
       );
-      const rowSpanWidth = (slice.length - 1) * columnStep + cardWidth;
-      const rowStartX = Math.round((diagramWidth - rowSpanWidth) / 2);
-      const placedRow = slice.map((person, colInSlice) => {
-        const positioned: PositionedPerson = {
-          person,
+
+      // Prefer current partner who shares children with `person`
+      candidateLinks.sort((l1, l2) => {
+        const p1 = l1.a === person.id ? l1.b : l1.a;
+        const p2 = l2.a === person.id ? l2.b : l2.a;
+        const c1 = [...(tree.children.get(person.id) ?? [])].filter((c) =>
+          tree.children.get(p1)?.has(c),
+        ).length;
+        const c2 = [...(tree.children.get(person.id) ?? [])].filter((c) =>
+          tree.children.get(p2)?.has(c),
+        ).length;
+        if (c1 !== c2) return c2 - c1;
+        if (l1.status !== l2.status) return l1.status === 'current' ? -1 : 1;
+        return p1.localeCompare(p2);
+      });
+
+      const chosenLink = candidateLinks[0];
+      const partnerId = chosenLink
+        ? chosenLink.a === person.id
+          ? chosenLink.b
+          : chosenLink.a
+        : undefined;
+      const partnerPerson = partnerId ? tree.byId.get(partnerId) : undefined;
+
+      if (chosenLink && partnerPerson) {
+        paired.add(person.id);
+        paired.add(partnerPerson.id);
+        // Put bloodline child first if only one has parents in the tree
+        const aHasParents = [...(tree.parents.get(person.id) ?? [])].some((p) =>
+          included.has(p),
+        );
+        const bHasParents = [
+          ...(tree.parents.get(partnerPerson.id) ?? []),
+        ].some((p) => included.has(p));
+        const orderedPair =
+          !aHasParents && bHasParents
+            ? [partnerPerson, person]
+            : [person, partnerPerson];
+        const unit: FamilyUnit = {
+          id: `unit-${orderedPair[0].id}-${orderedPair[1].id}`,
+          members: orderedPair,
+          partnerLink: chosenLink,
           generation,
-          x: rowStartX + colInSlice * columnStep,
-          y: generationTop + wrapIndex * rowStep,
+          width: cardWidth * 2 + coupleGap,
+          height: cardHeight,
+          children: [],
+          subtreeSpan: cardWidth * 2 + coupleGap,
+          centerX: 0,
+          y: 0,
+        };
+        units.push(unit);
+        unitByPerson.set(orderedPair[0].id, unit);
+        unitByPerson.set(orderedPair[1].id, unit);
+      } else {
+        paired.add(person.id);
+        const unit: FamilyUnit = {
+          id: `unit-${person.id}`,
+          members: [person],
+          generation,
           width: cardWidth,
           height: cardHeight,
+          children: [],
+          subtreeSpan: cardWidth,
+          centerX: 0,
+          y: 0,
         };
-        positions.set(person.id, positioned);
-        return positioned;
-      });
-      rows.push(placedRow);
+        units.push(unit);
+        unitByPerson.set(person.id, unit);
+      }
+    }
+  }
+
+  // Link each FamilyUnit to its primary parent FamilyUnit to form clean non-crossing subtrees.
+  for (const unit of units) {
+    const parentScore = new Map<FamilyUnit, number>();
+    for (const member of unit.members) {
+      for (const parentId of tree.parents.get(member.id) ?? []) {
+        if (!included.has(parentId)) continue;
+        const pUnit = unitByPerson.get(parentId);
+        if (!pUnit || pUnit === unit || pUnit.generation >= unit.generation)
+          continue;
+        parentScore.set(pUnit, (parentScore.get(pUnit) ?? 0) + 10);
+      }
+    }
+    if (parentScore.size) {
+      const best = [...parentScore.entries()].sort(
+        ([u1, s1], [u2, s2]) =>
+          s2 - s1 ||
+          u2.generation - u1.generation ||
+          u1.id.localeCompare(u2.id),
+      )[0][0];
+      unit.parentUnit = best;
+      best.children.push(unit);
+    }
+  }
+
+  // Sort children deterministically within each parent unit
+  for (const unit of units) {
+    unit.children.sort(
+      (a, b) =>
+        a.members[0].name.localeCompare(b.members[0].name) ||
+        a.id.localeCompare(b.id),
+    );
+  }
+
+  // Partition root units into connected lineage trees vs isolated rootless units.
+  const rootUnits = units.filter((u) => !u.parentUnit);
+  function countDescendants(u: FamilyUnit): number {
+    return (
+      u.members.length +
+      u.children.reduce((sum, c) => sum + countDescendants(c), 0)
+    );
+  }
+  const treeRoots = rootUnits
+    .filter((u) => u.children.length > 0)
+    .sort((a, b) => countDescendants(b) - countDescendants(a));
+  const isolatedUnits = rootUnits.filter((u) => u.children.length === 0);
+
+  // If there are no multi-generation trees at all, treat the first few roots as trunk founders
+  // only when total isolated count is small; otherwise lay out a clean compact grove.
+  const primaryRoot = treeRoots[0];
+
+  // Walk up any single-child trunk stem to find where the primary tree first forks into Major Branches!
+  let splitRoot = primaryRoot;
+  while (splitRoot && splitRoot.children.length === 1) {
+    splitRoot = splitRoot.children[0];
+  }
+
+  // Assign Major Branch IDs & indices ('Клони') to the children of `splitRoot` (plus any secondary treeRoots).
+  const majorBranchDefs: {
+    id: string;
+    index: number;
+    label: string;
+    rootUnit: FamilyUnit;
+    members: Set<string>;
+  }[] = [];
+
+  function tagSubtreeBranch(
+    u: FamilyUnit,
+    branchId: string,
+    branchIndex: number,
+    accumulator: Set<string>,
+  ) {
+    u.branchId = branchId;
+    u.branchIndex = branchIndex;
+    for (const m of u.members) accumulator.add(m.id);
+    for (const c of u.children)
+      tagSubtreeBranch(c, branchId, branchIndex, accumulator);
+  }
+
+  function registerMajorBranch(branchUnit: FamilyUnit) {
+    const idx = majorBranchDefs.length;
+    const bId = `branch-${idx + 1}`;
+    const memberSet = new Set<string>();
+    tagSubtreeBranch(branchUnit, bId, idx, memberSet);
+    majorBranchDefs.push({
+      id: bId,
+      index: idx,
+      label: branchUnit.members[0].name.split(/\s+/)[0] || `Branch ${idx + 1}`,
+      rootUnit: branchUnit,
+      members: memberSet,
+    });
+  }
+
+  if (splitRoot && splitRoot.children.length >= 2) {
+    for (const branchUnit of splitRoot.children) {
+      registerMajorBranch(branchUnit);
+    }
+    for (const secondaryRoot of treeRoots.slice(1)) {
+      registerMajorBranch(secondaryRoot);
+    }
+  } else if (treeRoots.length >= 2) {
+    for (const rUnit of treeRoots) {
+      registerMajorBranch(rUnit);
+    }
+  }
+
+  // Compute bottom-up tidy subtree spans so distinct branches NEVER cross!
+  function computeSpan(u: FamilyUnit): number {
+    if (!u.children.length) {
+      u.subtreeSpan = u.width;
+      return u.subtreeSpan;
+    }
+    const gap = u === splitRoot ? majorBranchGap : siblingUnitGap;
+    const childrenSpan =
+      u.children.reduce((sum, c) => sum + computeSpan(c), 0) +
+      gap * (u.children.length - 1);
+    u.subtreeSpan = Math.max(u.width, childrenSpan);
+    return u.subtreeSpan;
+  }
+  for (const r of treeRoots) computeSpan(r);
+
+  // Assign natural tidy X centers recursively.
+  function assignTidyX(u: FamilyUnit, leftEdge: number) {
+    if (!u.children.length) {
+      u.centerX = leftEdge + u.subtreeSpan / 2;
+      return;
+    }
+    const gap = u === splitRoot ? majorBranchGap : siblingUnitGap;
+    const totalChildrenWidth =
+      u.children.reduce((sum, c) => sum + c.subtreeSpan, 0) +
+      gap * (u.children.length - 1);
+    let cursor = leftEdge + (u.subtreeSpan - totalChildrenWidth) / 2;
+    for (const child of u.children) {
+      assignTidyX(child, cursor);
+      cursor += child.subtreeSpan + gap;
+    }
+    u.centerX =
+      (u.children[0].centerX + u.children[u.children.length - 1].centerX) / 2;
+  }
+
+  let forestCursor = margin;
+  for (const r of treeRoots) {
+    assignTidyX(r, forestCursor);
+    forestCursor += r.subtreeSpan + majorBranchGap;
+  }
+
+  // Check whether any single generation exceeds `maxCanvasWidth` (e.g., 128-node synthetic stress test).
+  const connectedUnits = units.filter(
+    (u) => u.children.length > 0 || Boolean(u.parentUnit),
+  );
+  const unitsByGen = new Map<number, FamilyUnit[]>();
+  for (const u of connectedUnits.length ? connectedUnits : units) {
+    const list = unitsByGen.get(u.generation) ?? [];
+    list.push(u);
+    unitsByGen.set(u.generation, list);
+  }
+
+  const maxGen = Math.max(1, ...sortedGenerations);
+  const naturalTreeSpan = treeRoots.length
+    ? forestCursor - majorBranchGap + margin
+    : 0;
+  const needsCompactWrap =
+    !treeRoots.length || naturalTreeSpan > maxCanvasWidth;
+
+  let diagramWidth = 0;
+  let diagramHeight = 0;
+  let trunkX = 0;
+  let crownHalfWidth = 360;
+
+  if (!needsCompactWrap) {
+    // PURE ARCHED OAK CROWN BRANCHING MODE (for real human family trees!)
+    // Pull lower generations smoothly inward toward their parent trunk so branches fan outward at natural oak angles!
+    const rootAnchorX = primaryRoot ? primaryRoot.centerX : naturalTreeSpan / 2;
+    const splitGen = splitRoot?.generation ?? 1;
+
+    for (const gen of sortedGenerations) {
+      const genUnits = (unitsByGen.get(gen) ?? [])
+        .slice()
+        .sort((a, b) => a.centerX - b.centerX);
+      if (!genUnits.length) continue;
+
+      if (gen > splitGen && maxGen > splitGen) {
+        const t = (gen - splitGen) / Math.max(1, maxGen - splitGen);
+        const fanScale = 0.62 + 0.38 * t;
+        for (const u of genUnits) {
+          if (u.parentUnit && treeRoots[0] && isDescendantOf(u, treeRoots[0])) {
+            u.centerX = rootAnchorX + (u.centerX - rootAnchorX) * fanScale;
+          }
+        }
+        // Resolve any close neighbors symmetrically while preserving branch order
+        resolveRowSpacing(genUnits, rootAnchorX, splitRoot);
+      }
     }
 
-    diagramBottom =
-      generationTop + (totalWrappedRows - 1) * rowStep + cardHeight;
-    generationTop += totalWrappedRows * rowStep + rowStep;
-  });
+    // Order left/right spouse inside each couple so the bloodline child faces its incoming branch cleanly!
+    for (const u of connectedUnits) {
+      if (u.members.length === 2 && u.parentUnit) {
+        const [m0, m1] = u.members;
+        const m0FromParent = u.parentUnit.members.some((pm) =>
+          tree.children.get(pm.id)?.has(m0.id),
+        );
+        const m1FromParent = u.parentUnit.members.some((pm) =>
+          tree.children.get(pm.id)?.has(m1.id),
+        );
+        if (m0FromParent && !m1FromParent && u.centerX < rootAnchorX - 20) {
+          // On left limbs, put bloodline child on the inner (right) side closer to trunk, spouse on outer left!
+          u.members = [m1, m0];
+        } else if (
+          m1FromParent &&
+          !m0FromParent &&
+          u.centerX >= rootAnchorX - 20
+        ) {
+          u.members = [m1, m0];
+        }
+      }
+    }
 
-  const rawLines: {
-    connection: Connection;
-    bounds: Rectangle;
-    path: string;
-    uncertain: boolean;
-  }[] = [];
-  const pairs = new Map<string, number>();
+    // If there are also isolated unlinked people, place them neatly below/beside without exceeding maxCanvasWidth
+    const placedUnits = [...connectedUnits];
+    const minUnitLeft = Math.min(
+      ...placedUnits.map((u) => u.centerX - u.width / 2),
+    );
+    const shiftX = margin - minUnitLeft;
+    for (const u of placedUnits) u.centerX += shiftX;
+
+    const connectedRight = Math.max(
+      ...placedUnits.map((u) => u.centerX + u.width / 2),
+    );
+    diagramWidth = Math.max(
+      cardWidth + 2 * margin,
+      Math.ceil(connectedRight + margin),
+    );
+    trunkX = primaryRoot ? round(primaryRoot.centerX) : round(diagramWidth / 2);
+    crownHalfWidth = Math.max(
+      260,
+      ...placedUnits.map((u) => Math.abs(u.centerX - trunkX)),
+    );
+
+    // Compute Arched Oak Dome Y coordinates (highest at crown apex, gently curving down on outer left/right wings!)
+    const domeTop = margin + 44;
+    for (const u of placedUnits) {
+      const normX = Math.min(
+        1,
+        Math.abs(u.centerX - trunkX) / Math.max(300, crownHalfWidth),
+      );
+      const generationAboveRoot = u.generation - 1;
+      const maxAboveRoot = Math.max(1, maxGen - 1);
+      // Founder at trunk has 0 arch drop; upper limbs arch smoothly up to 74px on outer wings
+      const archFactor =
+        generationAboveRoot === 0
+          ? 0
+          : Math.min(1, generationAboveRoot / Math.max(1, maxAboveRoot * 0.6));
+      const archDrop = round(normX ** 1.85 * 74 * archFactor);
+      u.y = domeTop + (maxGen - u.generation) * generationRise + archDrop;
+    }
+
+    let lowestCardBottom = Math.max(...placedUnits.map((u) => u.y + u.height));
+
+    // Place any isolated units in a neat row at the base grove
+    if (isolatedUnits.length) {
+      const maxRowWidth = Math.max(diagramWidth - 2 * margin, 900);
+      let cursorX = margin;
+      let cursorY = lowestCardBottom + 48;
+      let maxRight = diagramWidth - margin;
+      for (const iso of isolatedUnits) {
+        if (cursorX + iso.width > margin + maxRowWidth && cursorX > margin) {
+          cursorX = margin;
+          cursorY += cardHeight + 34;
+        }
+        iso.centerX = cursorX + iso.width / 2;
+        iso.y = cursorY;
+        cursorX += iso.width + siblingUnitGap;
+        maxRight = Math.max(maxRight, cursorX - siblingUnitGap);
+        lowestCardBottom = Math.max(lowestCardBottom, iso.y + iso.height);
+      }
+      diagramWidth = Math.min(maxCanvasWidth, Math.ceil(maxRight + margin));
+    }
+
+    diagramHeight = Math.ceil(lowestCardBottom + trunkReserve + margin);
+  } else {
+    // COMPACT WRAPPED CROWN MODE (handles 89-root & 128-node stress tests within width < 2000!)
+    const usableInnerWidth = maxCanvasWidth - 2 * margin;
+    // Order each generation's units by their tidy subtree centerX so branches still stay grouped!
+    const wrappedTiers: { gen: number; units: FamilyUnit[] }[] = [];
+    for (const gen of [...sortedGenerations].reverse()) {
+      const genUnits = units
+        .filter((u) => u.generation === gen)
+        .sort(
+          (a, b) =>
+            a.centerX - b.centerX ||
+            a.members[0].name.localeCompare(b.members[0].name) ||
+            a.id.localeCompare(b.id),
+        );
+      let currentRow: FamilyUnit[] = [];
+      let currentWidth = 0;
+      for (const u of genUnits) {
+        const needed = currentRow.length
+          ? currentWidth + siblingUnitGap + u.width
+          : u.width;
+        if (needed > usableInnerWidth && currentRow.length > 0) {
+          wrappedTiers.push({ gen, units: currentRow });
+          currentRow = [u];
+          currentWidth = u.width;
+        } else {
+          currentRow.push(u);
+          currentWidth = needed;
+        }
+      }
+      if (currentRow.length) wrappedTiers.push({ gen, units: currentRow });
+    }
+
+    const widestRowSpan = Math.max(
+      cardWidth,
+      ...wrappedTiers.map(
+        (tier) =>
+          tier.units.reduce((sum, u) => sum + u.width, 0) +
+          siblingUnitGap * Math.max(0, tier.units.length - 1),
+      ),
+    );
+    diagramWidth = Math.min(maxCanvasWidth, widestRowSpan + 2 * margin);
+    trunkX = round(diagramWidth / 2);
+
+    let cursorY = margin + 20;
+    let prevGen = wrappedTiers[0]?.gen ?? 1;
+    for (const tier of wrappedTiers) {
+      if (tier.gen !== prevGen) {
+        cursorY += 32;
+        prevGen = tier.gen;
+      }
+      const rowSpan =
+        tier.units.reduce((sum, u) => sum + u.width, 0) +
+        siblingUnitGap * Math.max(0, tier.units.length - 1);
+      let startX = round((diagramWidth - rowSpan) / 2);
+      for (const u of tier.units) {
+        u.centerX = startX + u.width / 2;
+        u.y = cursorY;
+        startX += u.width + siblingUnitGap;
+      }
+      cursorY += cardHeight + 56;
+    }
+    diagramHeight = Math.ceil(cursorY + trunkReserve);
+  }
+
+  // Materialize individual PositionedPerson cards and PartnerUnion '+' clasps.
+  const positions = new Map<string, PositionedPerson>();
+  const unions: PartnerUnion[] = [];
+  const unionByUnitId = new Map<string, PartnerUnion>();
+
+  for (const u of units) {
+    if (u.members.length === 2) {
+      const [leftPerson, rightPerson] = u.members;
+      const leftX = round(u.centerX - u.width / 2);
+      const rightX = round(leftX + cardWidth + coupleGap);
+      const pLeft: PositionedPerson = {
+        person: leftPerson,
+        generation: u.generation,
+        x: leftX,
+        y: round(u.y),
+        width: cardWidth,
+        height: cardHeight,
+        branchId: u.branchId,
+        branchIndex: u.branchIndex,
+        coupleUnitId: u.id,
+        partnerRole: 'left',
+      };
+      const pRight: PositionedPerson = {
+        person: rightPerson,
+        generation: u.generation,
+        x: rightX,
+        y: round(u.y),
+        width: cardWidth,
+        height: cardHeight,
+        branchId: u.branchId,
+        branchIndex: u.branchIndex,
+        coupleUnitId: u.id,
+        partnerRole: 'right',
+      };
+      positions.set(leftPerson.id, pLeft);
+      positions.set(rightPerson.id, pRight);
+
+      const ux = round(leftX + cardWidth + coupleGap / 2);
+      const uy = round(u.y + cardHeight / 2);
+      const uncertain = Boolean(
+        u.partnerLink &&
+        (u.partnerLink.provenance === 'ai_suggested' ||
+          u.partnerLink.verification === 'disputed'),
+      );
+      const union: PartnerUnion = {
+        id: u.partnerLink?.id ?? u.id,
+        aId: leftPerson.id,
+        bId: rightPerson.id,
+        x: ux,
+        y: uy,
+        former: u.partnerLink?.status === 'former',
+        uncertain,
+        branchId: u.branchId,
+        branchIndex: u.branchIndex,
+        coupleBox: {
+          x: leftX - 5,
+          y: round(u.y) - 5,
+          width: u.width + 10,
+          height: cardHeight + 10,
+        },
+        bounds: {
+          x: leftX - 8,
+          y: round(u.y) - 8,
+          width: u.width + 16,
+          height: cardHeight + 16,
+        },
+      };
+      unions.push(union);
+      unionByUnitId.set(u.id, union);
+    } else if (u.members.length === 1) {
+      const person = u.members[0];
+      const pNode: PositionedPerson = {
+        person,
+        generation: u.generation,
+        x: round(u.centerX - cardWidth / 2),
+        y: round(u.y),
+        width: cardWidth,
+        height: cardHeight,
+        branchId: u.branchId,
+        branchIndex: u.branchIndex,
+        coupleUnitId: u.id,
+        partnerRole: 'single',
+      };
+      positions.set(person.id, pNode);
+    }
+  }
+
+  // Build spatial Y-band rows sorted top-to-bottom and left-to-right so:
+  // 1) `rows[0][0]` is the topmost descendant,
+  // 2) `rows.flat()` is cleanly ordered top-to-bottom for Accessible List view,
+  // 3) `inView(rows, bounds)` culls accurately even when branches sit along curved dome arcs!
+  const allPositioned = [...positions.values()].sort(
+    (a, b) => a.y - b.y || a.x - b.x,
+  );
+  const rows: PositionedPerson[][] = [];
+  for (const node of allPositioned) {
+    const lastRow = rows[rows.length - 1];
+    if (lastRow && Math.abs(node.y - lastRow[0].y) <= 28) {
+      lastRow.push(node);
+    } else {
+      rows.push([node]);
+    }
+  }
+  for (const row of rows) {
+    row.sort((a, b) => a.x - b.x);
+  }
+
+  // Build 1-to-1 `lines` array for connection metadata, list summaries, and collision-free polyline tests.
+  const lines: TreeLine[] = [];
+  const pairCounts = new Map<string, number>();
   for (const connection of tree.connections) {
     const [first, second] = endpoints(connection);
     const a = positions.get(first);
     const b = positions.get(second);
     if (!a || !b) continue;
-    const pair = JSON.stringify([first, second].sort());
-    const occurrence = pairs.get(pair) ?? 0;
-    const offset = (occurrence % 4) * 4;
-    pairs.set(pair, occurrence + 1);
-    const points = pathFor(a, b, connection, offset);
-    const x = Math.min(...points.map((point) => point.x));
-    const y = Math.min(...points.map((point) => point.y));
-    rawLines.push({
+    const pairKey = JSON.stringify([first, second].sort());
+    const count = pairCounts.get(pairKey) ?? 0;
+    const offset = (count % 4) * 4;
+    pairCounts.set(pairKey, count + 1);
+
+    const pts = buildSafePolylinePath(
+      a,
+      b,
+      connection,
+      offset,
+      allPositioned,
+      diagramWidth,
+    );
+    const minX = Math.min(...pts.map((p) => p.x));
+    const minY = Math.min(...pts.map((p) => p.y));
+    const uncertain =
+      connection.provenance === 'ai_suggested' ||
+      connection.verification === 'disputed';
+
+    const sx = round(a.x + a.width / 2);
+    const sy = a.y > b.y ? a.y : a.y + a.height;
+    const tx = round(b.x + b.width / 2);
+    const ty = a.y > b.y ? b.y + b.height : b.y;
+    const cy1 = round(sy + (ty - sy) * 0.45);
+    const cy2 = round(sy + (ty - sy) * 0.58);
+    const organicPath = `M${sx},${sy} C${sx},${cy1} ${tx},${cy2} ${tx},${ty}`;
+    const progress =
+      maxGen > 1
+        ? (Math.min(a.generation, b.generation) - 1) / (maxGen - 1)
+        : 0;
+
+    lines.push({
       connection,
       bounds: {
-        x,
-        y,
-        width: Math.max(...points.map((point) => point.x)) - x,
-        height: Math.max(...points.map((point) => point.y)) - y,
+        x: Math.min(minX, sx, tx) - 8,
+        y: Math.min(minY, sy, ty) - 8,
+        width:
+          Math.max(...pts.map((p) => p.x), sx, tx) +
+          8 -
+          (Math.min(minX, sx, tx) - 8),
+        height:
+          Math.max(...pts.map((p) => p.y), sy, ty) +
+          8 -
+          (Math.min(minY, sy, ty) - 8),
       },
-      path: points
-        .map(
-          (point, index) => `${index === 0 ? 'M' : 'L'}${point.x},${point.y}`,
-        )
-        .join(' '),
-      uncertain:
-        connection.provenance === 'ai_suggested' ||
-        connection.verification === 'disputed',
+      path: pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' '),
+      organicPath,
+      branchWeight:
+        connection.category === 'partnership'
+          ? 3.2
+          : round(11.5 - progress * 6.5),
+      uncertain,
     });
   }
 
-  // Place the oldest generation at the roots and descendants growing upward.
-  const diagramHeight = diagramBottom + margin;
-  for (const person of positions.values()) {
-    person.y = diagramHeight - person.y - person.height;
-  }
-  rows.reverse();
+  // Build DEDUPLICATED FORKED WOODEN TREE LIMBS (`woodenLimbs`) & ORNAMENTAL LEAFY CROWN TWIGS (`crownTwigs`)!
+  const woodenLimbs: WoodenLimb[] = [];
+  const crownTwigs: CrownTwig[] = [];
+  const coveredParentChild = new Set<string>();
 
-  // Compute adjacent partner '+' union clasps in final upward coordinates.
-  const unions: PartnerUnion[] = [];
-  const unionByPair = new Map<string, PartnerUnion>();
-  for (const connection of tree.connections) {
-    if (connection.category !== 'partnership') continue;
-    const a = positions.get(connection.a);
-    const b = positions.get(connection.b);
-    if (!a || !b) continue;
-    const left = a.x <= b.x ? a : b;
-    const right = a.x <= b.x ? b : a;
-    if (
-      Math.abs(left.y - right.y) < 8 &&
-      right.x - (left.x + left.width) <= columnStep
-    ) {
-      const ux = (left.x + left.width + right.x) / 2;
-      const uy = left.y + left.height / 2;
-      const uncertain =
-        connection.provenance === 'ai_suggested' ||
-        connection.verification === 'disputed';
-      const key = [connection.a, connection.b].sort().join('::');
-      if (!unionByPair.has(key)) {
-        const union: PartnerUnion = {
-          id: connection.id,
-          aId: left.person.id,
-          bId: right.person.id,
-          x: ux,
-          y: uy,
-          former: connection.status === 'former',
-          uncertain,
-          bounds: { x: ux - 18, y: uy - 18, width: 36, height: 36 },
-        };
-        unions.push(union);
-        unionByPair.set(key, union);
-      }
-    }
-  }
+  for (const parentUnit of units) {
+    if (!parentUnit.children.length) continue;
+    const parentUnion = unionByUnitId.get(parentUnit.id);
+    const origin: Point = parentUnion
+      ? { x: parentUnion.x, y: round(parentUnit.y - 4) }
+      : { x: round(parentUnit.centerX), y: round(parentUnit.y) };
 
-  // Build final TreeLine records with both collision-tested path and organic curved boughs.
-  const organicPairs = new Map<string, number>();
-  const lines: TreeLine[] = rawLines.map((raw) => {
-    const invertedY = diagramHeight - raw.bounds.y - raw.bounds.height;
-    const invertedPath = raw.path.replace(
-      /([ML])(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g,
-      (_, command: string, x: string, y: string) =>
-        `${command}${x},${diagramHeight - Number(y)}`,
-    );
-    const [first, second] = endpoints(raw.connection);
-    const a = positions.get(first)!;
-    const b = positions.get(second)!;
-    const pair = JSON.stringify([first, second].sort());
-    const occurrence = organicPairs.get(pair) ?? 0;
-    const offset = (occurrence % 4) * 4;
-    organicPairs.set(pair, occurrence + 1);
+    const progress =
+      maxGen > 1 ? (parentUnit.generation - 1) / Math.max(1, maxGen - 1) : 0;
+    const baseWeight = round(13.5 - progress * 7.2);
 
-    // If a child has two partnered parents with a union medallion, sprout from the union clasp!
-    let unionAnchor: Point | undefined;
-    if (
-      raw.connection.category === 'parent' &&
-      raw.connection.kind === 'biological' &&
-      !raw.uncertain
-    ) {
-      const childParents = [...(tree.parents.get(raw.connection.child) ?? [])];
-      for (const otherParent of childParents) {
-        if (otherParent === raw.connection.parent) continue;
-        const key = [raw.connection.parent, otherParent].sort().join('::');
-        const union = unionByPair.get(key);
-        if (union) {
-          unionAnchor = { x: union.x, y: union.y - 11 };
-          break;
+    // Determine target landing point on each child unit (landing right on the bloodline child!)
+    const targets = parentUnit.children.map((childUnit) => {
+      const bloodChild =
+        childUnit.members.find((m) =>
+          parentUnit.members.some((pm) => tree.children.get(pm.id)?.has(m.id)),
+        ) ?? childUnit.members[0];
+      const childPos = positions.get(bloodChild.id)!;
+      for (const pm of parentUnit.members) {
+        for (const cm of childUnit.members) {
+          if (tree.children.get(pm.id)?.has(cm.id)) {
+            coveredParentChild.add(`${pm.id}->${cm.id}`);
+          }
         }
       }
-    }
-
-    const organic = buildOrganicBranchPath(
-      a,
-      b,
-      raw.connection,
-      offset,
-      unionAnchor,
-    );
-    const gen = Math.min(a.generation, b.generation);
-    const progress = maxGeneration > 1 ? (gen - 1) / (maxGeneration - 1) : 0;
-    const branchWeight =
-      raw.connection.category === 'partnership'
-        ? 3.2
-        : round(8.6 - progress * 4.4);
-
-    return {
-      connection: raw.connection,
-      bounds: {
-        x: Math.min(raw.bounds.x, organic.bounds.x),
-        y: Math.min(invertedY, organic.bounds.y),
-        width:
-          Math.max(
-            raw.bounds.x + raw.bounds.width,
-            organic.bounds.x + organic.bounds.width,
-          ) - Math.min(raw.bounds.x, organic.bounds.x),
-        height:
-          Math.max(
-            invertedY + raw.bounds.height,
-            organic.bounds.y + organic.bounds.height,
-          ) - Math.min(invertedY, organic.bounds.y),
-      },
-      path: invertedPath,
-      organicPath: organic.d,
-      branchWeight,
-      uncertain: raw.uncertain,
-    };
-  });
-
-  // Compute primary trunk anchor and supporting root-boughs reaching the founding nodes.
-  const lowestNodes = [...positions.values()].filter(
-    (node) => !tree.parents.get(node.person.id)?.size || node.generation === 1,
-  );
-  const anchorTargets = lowestNodes.length
-    ? lowestNodes
-    : [...positions.values()];
-  const trunkX = anchorTargets.length
-    ? round(
-        anchorTargets.reduce((sum, node) => sum + node.x + node.width / 2, 0) /
-          anchorTargets.length,
-      )
-    : round(diagramWidth / 2);
-  const groundY = diagramHeight - 24;
-  const lowestCardBottom = anchorTargets.length
-    ? Math.max(...anchorTargets.map((node) => node.y + node.height))
-    : diagramHeight - trunkReserve;
-  const trunkSplitY = Math.min(groundY - 46, lowestCardBottom + 34);
-
-  const trunkBoughs: TrunkBough[] = anchorTargets
-    .filter((node) => node.y + node.height >= lowestCardBottom - rowStep * 1.4)
-    .slice(0, 16)
-    .map((node) => {
-      const targetX = node.x + node.width / 2;
-      const targetY = node.y + node.height;
-      const dx = targetX - trunkX;
-      const startX = trunkX + Math.max(-18, Math.min(18, dx * 0.08));
-      const c1x = startX + dx * 0.25;
-      const c1y = trunkSplitY - (trunkSplitY - targetY) * 0.45;
-      const c2x = targetX - dx * 0.14;
-      const c2y = targetY + Math.max(24, (trunkSplitY - targetY) * 0.35);
-      const d = `M${round(startX)},${round(trunkSplitY)} C${round(c1x)},${round(c1y)} ${round(c2x)},${round(c2y)} ${round(targetX)},${round(targetY)}`;
-      const minX = Math.min(startX, c1x, c2x, targetX) - 12;
-      const minY = Math.min(trunkSplitY, c1y, c2y, targetY) - 12;
       return {
-        id: `trunk-${node.person.id}`,
-        path: d,
-        weight: 10.5,
-        bounds: {
-          x: minX,
-          y: minY,
-          width: Math.max(startX, c1x, c2x, targetX) + 12 - minX,
-          height: Math.max(trunkSplitY, c1y, c2y, targetY) + 12 - minY,
+        childUnit,
+        bloodChildId: bloodChild.id,
+        point: {
+          x: round(childPos.x + childPos.width / 2),
+          y: round(childPos.y + childPos.height),
         },
       };
     });
 
-  // Organic background canopy clusters cradling the generations like living oak foliage.
-  const canopy: CanopyCluster[] = [];
-  rows.forEach((row, rowIndex) => {
-    if (!row.length) return;
-    const minX = row[0].x;
-    const maxX = row[row.length - 1].x + row[row.length - 1].width;
-    const centerY = row[0].y + row[0].height / 2;
-    const span = maxX - minX;
-    const clusterCount = Math.max(2, Math.min(5, Math.ceil(span / 320) + 1));
-    for (let i = 0; i < clusterCount; i++) {
-      const t = clusterCount === 1 ? 0.5 : i / (clusterCount - 1);
-      const cx = round(minX + 30 + t * Math.max(40, span - 60));
-      const cy = round(centerY + (i % 2 === 0 ? -14 : 10));
-      canopy.push({
-        id: `canopy-${rowIndex}-${i}`,
-        cx,
-        cy,
-        rx: round(145 + ((rowIndex + i) % 3) * 28),
-        ry: round(78 + ((rowIndex + i) % 2) * 18),
-        tone: i % 3 === 0 ? 'deep' : i % 3 === 1 ? 'mid' : 'bright',
-        swayGroup: ((rowIndex + i) % 2) as 0 | 1,
+    if (targets.length === 1) {
+      const t = targets[0];
+      const dy = t.point.y - origin.y;
+      const dx = t.point.x - origin.x;
+      const c1: Point = {
+        x: round(origin.x + dx * 0.16),
+        y: round(origin.y + dy * 0.46),
+      };
+      const c2: Point = {
+        x: round(t.point.x - dx * 0.12),
+        y: round(origin.y + dy * 0.62),
+      };
+      woodenLimbs.push({
+        id: `limb-${parentUnit.id}-${t.childUnit.id}`,
+        path: `M${origin.x},${origin.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${t.point.x},${t.point.y}`,
+        weight: baseWeight,
+        generation: parentUnit.generation,
+        branchId: t.childUnit.branchId ?? parentUnit.branchId,
+        branchIndex: t.childUnit.branchIndex ?? parentUnit.branchIndex,
+        memberIds: [...parentUnit.members.map((m) => m.id), t.bloodChildId],
+        bounds: cubicBounds(origin, c1, c2, t.point, 16),
+      });
+    } else {
+      // Multi-child organic Y-fork: ONE sturdy stem rises to `forkPt`, then splits smoothly into each child bough!
+      const avgChildX =
+        targets.reduce((sum, t) => sum + t.point.x, 0) / targets.length;
+      const lowestTargetY = Math.max(...targets.map((t) => t.point.y));
+      const rise = Math.max(24, origin.y - lowestTargetY);
+      const forkPt: Point = {
+        x: round(origin.x + (avgChildX - origin.x) * 0.18),
+        y: round(origin.y - Math.min(44, rise * 0.34)),
+      };
+      const stemMid: Point = {
+        x: round((origin.x + forkPt.x) / 2),
+        y: round((origin.y + forkPt.y) / 2),
+      };
+
+      woodenLimbs.push({
+        id: `stem-${parentUnit.id}`,
+        path: `M${origin.x},${origin.y} Q${origin.x},${stemMid.y} ${forkPt.x},${forkPt.y}`,
+        weight: round(baseWeight * 1.16),
+        generation: parentUnit.generation,
+        branchId: parentUnit.branchId,
+        branchIndex: parentUnit.branchIndex,
+        memberIds: [
+          ...parentUnit.members.map((m) => m.id),
+          ...targets.map((t) => t.bloodChildId),
+        ],
+        bounds: cubicBounds(origin, stemMid, stemMid, forkPt, 18),
+      });
+
+      const boughWeight = round(Math.max(4.2, baseWeight * 0.86));
+      targets.forEach((t, idx) => {
+        const dx = t.point.x - forkPt.x;
+        const dy = t.point.y - forkPt.y;
+        // Outward sweeping oak-limb curve (branches bow slightly outward before rising into the plaque!)
+        const c1: Point = {
+          x: round(forkPt.x + dx * 0.56),
+          y: round(forkPt.y + dy * 0.24),
+        };
+        const c2: Point = {
+          x: round(t.point.x - dx * 0.08),
+          y: round(forkPt.y + dy * 0.68),
+        };
+        woodenLimbs.push({
+          id: `bough-${parentUnit.id}-${t.childUnit.id}`,
+          path: `M${forkPt.x},${forkPt.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${t.point.x},${t.point.y}`,
+          weight: boughWeight,
+          generation: parentUnit.generation,
+          branchId: t.childUnit.branchId ?? parentUnit.branchId,
+          branchIndex: t.childUnit.branchIndex ?? parentUnit.branchIndex,
+          memberIds: [...parentUnit.members.map((m) => m.id), t.bloodChildId],
+          bounds: cubicBounds(forkPt, c1, c2, t.point, 16),
+        });
+
+        // Sprout decorative leafy twigs off outer boughs so the tree has a lush botanical crown!
+        if (!needsCompactWrap && (idx === 0 || idx === targets.length - 1)) {
+          const midLimb: Point = {
+            x: round(forkPt.x + dx * 0.52),
+            y: round(forkPt.y + dy * 0.44),
+          };
+          const outwardDir = dx < -10 ? -1 : dx > 10 ? 1 : idx === 0 ? -1 : 1;
+          const twigAngle = outwardDir < 0 ? -Math.PI * 0.82 : -Math.PI * 0.18;
+          crownTwigs.push(
+            makeTwigWithLeaves(
+              `fork-twig-${parentUnit.id}-${idx}`,
+              midLimb,
+              twigAngle,
+              76,
+              outwardDir * 12,
+              round(Math.max(2.6, boughWeight * 0.45)),
+              (idx % 2) as 0 | 1,
+              t.childUnit.branchId ?? parentUnit.branchId,
+            ),
+          );
+        }
       });
     }
-  });
+  }
+
+  // Add secondary/step/disputed/cross-partner connections not covered by the primary wooden limbs.
+  for (const link of tree.connections) {
+    if (link.category === 'partnership') {
+      const a = positions.get(link.a);
+      const b = positions.get(link.b);
+      if (!a || !b) continue;
+      // Skip if already rendered as an adjoining Couple Unit '+' medallion
+      if (a.coupleUnitId && a.coupleUnitId === b.coupleUnitId) continue;
+      const p0 = { x: round(a.x + a.width / 2), y: round(a.y + a.height / 2) };
+      const p3 = { x: round(b.x + b.width / 2), y: round(b.y + b.height / 2) };
+      const archY = round(Math.max(p0.y, p3.y) + 34);
+      const c1 = { x: p0.x, y: archY };
+      const c2 = { x: p3.x, y: archY };
+      woodenLimbs.push({
+        id: `extra-partner-${link.id}`,
+        path: `M${p0.x},${p0.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${p3.x},${p3.y}`,
+        weight: 3,
+        generation: a.generation,
+        memberIds: [link.a, link.b],
+        dashed: '6 5',
+        uncertain:
+          link.provenance === 'ai_suggested' ||
+          link.verification === 'disputed',
+        bounds: cubicBounds(p0, c1, c2, p3, 12),
+      });
+      continue;
+    }
+
+    if (link.category === 'parent') {
+      if (
+        coveredParentChild.has(`${link.parent}->${link.child}`) &&
+        link.kind !== 'step' &&
+        link.provenance !== 'ai_suggested' &&
+        link.verification !== 'disputed'
+      ) {
+        continue;
+      }
+      const pNode = positions.get(link.parent);
+      const cNode = positions.get(link.child);
+      if (!pNode || !cNode) continue;
+      const p0 = {
+        x: round(pNode.x + pNode.width / 2),
+        y: pNode.y > cNode.y ? pNode.y : pNode.y + pNode.height,
+      };
+      const p3 = {
+        x: round(cNode.x + cNode.width / 2),
+        y: pNode.y > cNode.y ? cNode.y + cNode.height : cNode.y,
+      };
+      const c1 = { x: p0.x, y: round(p0.y + (p3.y - p0.y) * 0.45) };
+      const c2 = { x: p3.x, y: round(p0.y + (p3.y - p0.y) * 0.6) };
+      const uncertain =
+        link.provenance === 'ai_suggested' || link.verification === 'disputed';
+      woodenLimbs.push({
+        id: `extra-parent-${link.id}`,
+        path: `M${p0.x},${p0.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${p3.x},${p3.y}`,
+        weight: link.kind === 'step' || uncertain ? 3.2 : 5.2,
+        generation: pNode.generation,
+        branchId: cNode.branchId ?? pNode.branchId,
+        branchIndex: cNode.branchIndex ?? pNode.branchIndex,
+        memberIds: [link.parent, link.child],
+        dashed: uncertain ? '4 6' : link.kind === 'step' ? '8 5' : undefined,
+        uncertain,
+        bounds: cubicBounds(p0, c1, c2, p3, 12),
+      });
+    } else if (link.category === 'other') {
+      const a = positions.get(link.a);
+      const b = positions.get(link.b);
+      if (!a || !b) continue;
+      const p0 = { x: round(a.x + a.width / 2), y: round(a.y) };
+      const p3 = { x: round(b.x + b.width / 2), y: round(b.y) };
+      const topY = round(Math.min(p0.y, p3.y) - 26);
+      const c1 = { x: p0.x, y: topY };
+      const c2 = { x: p3.x, y: topY };
+      woodenLimbs.push({
+        id: `other-${link.id}`,
+        path: `M${p0.x},${p0.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${p3.x},${p3.y}`,
+        weight: 2.6,
+        generation: a.generation,
+        memberIds: [link.a, link.b],
+        dashed: '7 5',
+        uncertain:
+          link.provenance === 'ai_suggested' ||
+          link.verification === 'disputed',
+        bounds: cubicBounds(p0, c1, c2, p3, 12),
+      });
+    }
+  }
+
+  // Sprout leafy crown twigs above leaf/outer units (creating the rich botanical oak canopy like 'Семейство Геновски'!)
+  if (!needsCompactWrap) {
+    units.slice(0, 48).forEach((u, idx) => {
+      if (u.children.length === 0) {
+        const topCenter: Point = {
+          x: round(u.centerX),
+          y: round(u.y + 4),
+        };
+        const relX = (u.centerX - trunkX) / Math.max(260, crownHalfWidth);
+        const baseUpAngle = -Math.PI / 2 + relX * 0.52;
+        crownTwigs.push(
+          makeTwigWithLeaves(
+            `crown-tip-a-${u.id}`,
+            { x: round(topCenter.x - 18), y: topCenter.y },
+            baseUpAngle - 0.34,
+            68,
+            -10,
+            3.2,
+            (idx % 2) as 0 | 1,
+            u.branchId,
+          ),
+          makeTwigWithLeaves(
+            `crown-tip-b-${u.id}`,
+            { x: round(topCenter.x + 18), y: topCenter.y },
+            baseUpAngle + 0.34,
+            64,
+            10,
+            3.0,
+            ((idx + 1) % 2) as 0 | 1,
+            u.branchId,
+          ),
+        );
+      }
+      // Side foliage twigs on the outermost left and right units of each generation
+      const genPeers = unitsByGen.get(u.generation) ?? [];
+      if (genPeers.length >= 1) {
+        const leftMost = genPeers.reduce((m, cur) =>
+          cur.centerX < m.centerX ? cur : m,
+        );
+        const rightMost = genPeers.reduce((m, cur) =>
+          cur.centerX > m.centerX ? cur : m,
+        );
+        if (u === leftMost) {
+          crownTwigs.push(
+            makeTwigWithLeaves(
+              `flank-left-${u.id}`,
+              {
+                x: round(u.centerX - u.width / 2 + 6),
+                y: round(u.y + u.height * 0.5),
+              },
+              -Math.PI * 0.88,
+              74,
+              -12,
+              3.4,
+              0,
+              u.branchId,
+            ),
+          );
+        }
+        if (u === rightMost) {
+          crownTwigs.push(
+            makeTwigWithLeaves(
+              `flank-right-${u.id}`,
+              {
+                x: round(u.centerX + u.width / 2 - 6),
+                y: round(u.y + u.height * 0.5),
+              },
+              -Math.PI * 0.12,
+              74,
+              12,
+              3.4,
+              1,
+              u.branchId,
+            ),
+          );
+        }
+      }
+    });
+  }
+
+  // Trunk base & primary root-boughs connecting the oak trunk up to the founding root units
+  const groundY = diagramHeight - 28;
+  const trunkAnchorUnits = treeRoots.length
+    ? treeRoots
+    : rootUnits.slice(0, 12);
+  const lowestAnchorBottom = trunkAnchorUnits.length
+    ? Math.max(...trunkAnchorUnits.map((u) => u.y + u.height))
+    : diagramHeight - trunkReserve;
+  const trunkSplitY = Math.min(groundY - 64, lowestAnchorBottom + 36);
+
+  const trunkBoughs: TrunkBough[] = trunkAnchorUnits.flatMap((u) =>
+    u.members.map((member) => {
+      const pos = positions.get(member.id)!;
+      const targetX = round(pos.x + pos.width / 2);
+      const targetY = round(pos.y + pos.height);
+      const dx = targetX - trunkX;
+      const startX = round(trunkX + Math.max(-22, Math.min(22, dx * 0.14)));
+      const c1: Point = {
+        x: round(startX + dx * 0.34),
+        y: round(trunkSplitY - (trunkSplitY - targetY) * 0.46),
+      };
+      const c2: Point = {
+        x: round(targetX - dx * 0.12),
+        y: round(targetY + Math.max(18, (trunkSplitY - targetY) * 0.34)),
+      };
+      return {
+        id: `trunk-bough-${member.id}`,
+        path: `M${startX},${round(trunkSplitY)} C${c1.x},${c1.y} ${c2.x},${c2.y} ${targetX},${targetY}`,
+        weight: u === primaryRoot ? 14.5 : 10.5,
+        bounds: cubicBounds(
+          { x: startX, y: round(trunkSplitY) },
+          c1,
+          c2,
+          { x: targetX, y: targetY },
+          18,
+        ),
+      };
+    }),
+  );
+
+  // Soft canopy clouds framing each family unit
+  const canopy: CanopyCluster[] = units.slice(0, 90).map((u, idx) => ({
+    id: `canopy-${u.id}`,
+    cx: round(u.centerX),
+    cy: round(u.y + u.height / 2 - 6),
+    rx: round(u.width * 0.72 + 44),
+    ry: round(72 + (idx % 2) * 14),
+    tone: idx % 3 === 0 ? 'deep' : idx % 3 === 1 ? 'mid' : 'bright',
+    swayGroup: (idx % 2) as 0 | 1,
+  }));
+
+  // Subtle curved Generation Guide Arcs ('Пок. 1', 'Пок. 2'...) across the canopy
+  const generationArcs: GenerationArc[] = [];
+  if (!needsCompactWrap && sortedGenerations.length > 1) {
+    for (const gen of sortedGenerations) {
+      const genUnits = unitsByGen.get(gen) ?? [];
+      if (!genUnits.length) continue;
+      const centerUnits = [...genUnits].sort(
+        (a, b) => Math.abs(a.centerX - trunkX) - Math.abs(b.centerX - trunkX),
+      );
+      const apexY = round(centerUnits[0].y + cardHeight / 2);
+      const leftX = margin - 10;
+      const rightX = diagramWidth - margin + 10;
+      const wingDrop = gen === 1 ? 14 : 68;
+      const path = `M${leftX},${apexY + wingDrop} Q${trunkX},${apexY - wingDrop * 0.35} ${rightX},${apexY + wingDrop}`;
+      generationArcs.push({
+        generation: gen,
+        path,
+        labelPoint: { x: leftX + 6, y: apexY + wingDrop - 8 },
+      });
+    }
+  }
+
+  const branches: MajorBranch[] = majorBranchDefs.map((b) => ({
+    id: b.id,
+    index: b.index,
+    label: b.label,
+    founderIds: b.rootUnit.members.map((m) => m.id),
+    memberIds: b.members,
+    anchor: {
+      x: round(b.rootUnit.centerX),
+      y: round(b.rootUnit.y + b.rootUnit.height / 2),
+    },
+  }));
 
   return {
     positions,
     rows,
     lines,
     unions,
+    woodenLimbs,
+    crownTwigs,
+    branches,
+    generationArcs,
     trunk: {
       x: trunkX,
       groundY,
-      splitY: trunkSplitY,
+      splitY: round(trunkSplitY),
       boughs: trunkBoughs,
     },
     canopy,
     width: diagramWidth,
     height: diagramHeight,
   };
+}
+
+function isDescendantOf(unit: FamilyUnit, ancestor: FamilyUnit): boolean {
+  let cur: FamilyUnit | undefined = unit;
+  while (cur) {
+    if (cur === ancestor) return true;
+    cur = cur.parentUnit;
+  }
+  return false;
+}
+
+function resolveRowSpacing(
+  genUnits: FamilyUnit[],
+  anchorX: number,
+  splitRoot: FamilyUnit | undefined,
+) {
+  if (genUnits.length <= 1) return;
+  for (let pass = 0; pass < 4; pass++) {
+    let changed = false;
+    for (let i = 1; i < genUnits.length; i++) {
+      const left = genUnits[i - 1];
+      const right = genUnits[i];
+      const differentMajorBranch =
+        Boolean(splitRoot) &&
+        left.branchId !== right.branchId &&
+        Boolean(left.branchId || right.branchId);
+      const minGap = differentMajorBranch ? majorBranchGap : siblingUnitGap;
+      const requiredDist = (left.width + right.width) / 2 + minGap;
+      const actualDist = right.centerX - left.centerX;
+      if (actualDist < requiredDist) {
+        const push = (requiredDist - actualDist) / 2;
+        left.centerX -= push;
+        right.centerX += push;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  // Re-center gently around anchorX if drift occurred
+  const mid = (genUnits[0].centerX + genUnits[genUnits.length - 1].centerX) / 2;
+  const drift = (mid - anchorX) * 0.15;
+  for (const u of genUnits) u.centerX -= drift;
 }
 
 export function viewBounds(
@@ -747,10 +1616,11 @@ export function overlaps(a: Rectangle, b: Rectangle) {
 export function inView(rows: readonly PositionedPerson[][], bounds: Rectangle) {
   const visible: PositionedPerson[] = [];
   for (const row of rows) {
+    if (!row.length) continue;
+    // Because rows band nodes within 28px of row[0].y, allow a 36px vertical band cushion
     if (
-      !row.length ||
-      row[0].y > bounds.y + bounds.height ||
-      row[0].y + row[0].height < bounds.y
+      row[0].y - 36 > bounds.y + bounds.height ||
+      row[0].y + row[0].height + 36 < bounds.y
     )
       continue;
     let low = 0;
@@ -764,8 +1634,9 @@ export function inView(rows: readonly PositionedPerson[][], bounds: Rectangle) {
       let index = low;
       index < row.length && row[index].x <= bounds.x + bounds.width;
       index++
-    )
-      visible.push(row[index]);
+    ) {
+      if (overlaps(row[index], bounds)) visible.push(row[index]);
+    }
   }
   return visible;
 }

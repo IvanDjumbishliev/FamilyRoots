@@ -19,6 +19,7 @@ import { ActionLink } from '@/components/ActionLink';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { Icon } from '@/components/Icon';
+import { LinkPressable } from '@/components/LinkPressable';
 import { useReducedMotion } from '@/components/LivingCanopy';
 import { State } from '@/components/State';
 import { Type } from '@/components/Type';
@@ -31,12 +32,13 @@ import { useLayout } from '@/hooks/useLayout';
 import { useTheme } from '@/hooks/useTheme';
 
 import { FanChart } from './FanChart';
-import { TreeCanvas } from './TreeCanvas';
+import { TreeCanvas, branchAccentColor } from './TreeCanvas';
 import {
   indexTree,
   layoutTree,
   visiblePeople,
   zoomAt,
+  type MajorBranch,
   type PositionedPerson,
   type TreePerson,
   type TreeScope,
@@ -44,8 +46,8 @@ import {
 } from './treeLayout';
 
 const scopes = [
-  { value: 'family', label: 'Immediate' },
   { value: 'full', label: 'Full tree' },
+  { value: 'family', label: 'Immediate' },
   { value: 'ancestors', label: 'Ancestors' },
   { value: 'descendants', label: 'Descendants' },
 ] as const;
@@ -65,6 +67,7 @@ export function TreeExplorer({
   canEdit,
   isDemo = false,
   workspace = false,
+  treeName,
   headerSlot,
 }: {
   people: readonly TreePerson[];
@@ -72,6 +75,7 @@ export function TreeExplorer({
   canEdit: boolean;
   isDemo?: boolean;
   workspace?: boolean;
+  treeName?: string;
   headerSlot?: ReactNode;
 }) {
   const { theme } = useTheme();
@@ -80,7 +84,10 @@ export function TreeExplorer({
   const [representation, setRepresentation] = useState<
     'diagram' | 'fan' | 'list'
   >('diagram');
-  const [scope, setScope] = useState<TreeScope>('family');
+  // Open full branching tree by default for manageable trees (<= 48 people) so all branches ('клони') are immediately visible; fall back to immediate neighborhood for huge 50+ trees.
+  const [scope, setScope] = useState<TreeScope>(() =>
+    people.length > 0 && people.length <= 48 ? 'full' : 'family',
+  );
   const [selected, setSelected] = useState<string>(() => {
     const degree = new Map(people.map((person) => [person.id, 0]));
     for (const edge of connections) {
@@ -92,6 +99,7 @@ export function TreeExplorer({
     }
     return [...degree].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
   });
+  const [focusedBranchId, setFocusedBranchId] = useState<string>();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -99,12 +107,12 @@ export function TreeExplorer({
   const [limit, setLimit] = useState(24);
   const [width, setWidth] = useState(0);
   const [canvasHeight, setCanvasHeight] = useState(0);
-  const [inspectorOpen, setInspectorOpen] = useState(tablet);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
   const [transform, setTransform] = useState<TreeTransform>({
     x: 0,
     y: 0,
-    scale: 0.9,
+    scale: 0.85,
   });
 
   const currentTransformRef = useRef(transform);
@@ -158,7 +166,7 @@ export function TreeExplorer({
 
   useEffect(() => () => stopCameraAnimation(), [stopCameraAnimation]);
 
-  const height = workspace ? canvasHeight : tablet ? 560 : 430;
+  const height = workspace ? canvasHeight : tablet ? 580 : 440;
   const tree = useMemo(
     () => indexTree(people, connections),
     [people, connections],
@@ -179,11 +187,20 @@ export function TreeExplorer({
   const position = focus ? layout.positions.get(focus) : undefined;
 
   useEffect(() => {
+    if (
+      focusedBranchId &&
+      !layout.branches.some((b) => b.id === focusedBranchId)
+    ) {
+      setFocusedBranchId(undefined);
+    }
+  }, [focusedBranchId, layout.branches]);
+
+  useEffect(() => {
     if (reduced) return;
-    cardEntrance.setValue(0.92);
+    cardEntrance.setValue(0.94);
     Animated.timing(cardEntrance, {
       toValue: 1,
-      duration: 220,
+      duration: 210,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: Platform.OS !== 'web',
     }).start();
@@ -225,7 +242,7 @@ export function TreeExplorer({
         : [],
     [people, query],
   );
-  const shown = `${included.size} ${included.size === 1 ? 'relative' : 'relatives'} in canopy`;
+  const shown = `${included.size} ${included.size === 1 ? 'relative' : 'relatives'}${layout.branches.length >= 2 ? ` · ${layout.branches.length} branches` : ''}`;
   const visibleRows = useMemo(() => layout.rows.flat(), [layout.rows]);
   const summaries = useMemo(() => {
     const items = new Map<string, string[]>();
@@ -246,31 +263,57 @@ export function TreeExplorer({
     return items;
   }, [layout.lines, representation, tree.byId]);
 
-  const safeFrame = useCallback(() => {
-    const topInset = workspace ? (tablet ? 132 : 196) : 16;
-    const bottomInset = workspace
-      ? tablet
-        ? 68
-        : inspectorOpen
-          ? 280
-          : 126
-      : 16;
-    const leftInset = 18;
-    const rightInset =
-      workspace && tablet && inspectorOpen && Boolean(active) ? 368 : 18;
-    const safeWidth = Math.max(120, width - leftInset - rightInset);
-    const safeHeight = Math.max(120, height - topInset - bottomInset);
-    return {
-      safeWidth,
-      safeHeight,
-      centerX: leftInset + safeWidth / 2,
-      centerY: topInset + safeHeight / 2,
-    };
-  }, [active, height, inspectorOpen, tablet, width, workspace]);
+  const hasBranchRow = layout.branches.length >= 2;
+  const hasActivePerson = Boolean(active);
+  const safeFrame = useCallback(
+    (overrideInspectorOpen?: boolean) => {
+      const isInspectorOpen = overrideInspectorOpen ?? inspectorOpen;
+      const topInset = workspace
+        ? tablet
+          ? hasBranchRow
+            ? 168
+            : 130
+          : hasBranchRow
+            ? 226
+            : 192
+        : 16;
+      const bottomInset = workspace
+        ? tablet
+          ? 68
+          : isInspectorOpen
+            ? 276
+            : 124
+        : 16;
+      const leftInset = 18;
+      const rightInset =
+        workspace && tablet && isInspectorOpen && hasActivePerson ? 364 : 18;
+      const safeWidth = Math.max(120, width - leftInset - rightInset);
+      const safeHeight = Math.max(120, height - topInset - bottomInset);
+      return {
+        safeWidth,
+        safeHeight,
+        centerX: leftInset + safeWidth / 2,
+        centerY: topInset + safeHeight / 2,
+      };
+    },
+    [
+      hasActivePerson,
+      hasBranchRow,
+      height,
+      inspectorOpen,
+      tablet,
+      width,
+      workspace,
+    ],
+  );
 
   const centerTarget = useCallback(
-    (baseScale: number, point: { x: number; y: number }): TreeTransform => {
-      const frame = safeFrame();
+    (
+      baseScale: number,
+      point: { x: number; y: number },
+      overrideInspectorOpen?: boolean,
+    ): TreeTransform => {
+      const frame = safeFrame(overrideInspectorOpen);
       return {
         scale: baseScale,
         x: frame.centerX - point.x * baseScale,
@@ -280,20 +323,106 @@ export function TreeExplorer({
     [safeFrame],
   );
 
+  const fitTransform = useCallback((): TreeTransform => {
+    const frame = safeFrame();
+    const scale = Math.min(
+      1,
+      Math.max(
+        0.08,
+        Math.min(
+          frame.safeWidth / layout.width,
+          frame.safeHeight / layout.height,
+        ),
+      ),
+    );
+    return {
+      scale,
+      x: frame.centerX - (layout.width / 2) * scale,
+      y: frame.centerY - (layout.height / 2) * scale,
+    };
+  }, [layout.height, layout.width, safeFrame]);
+
+  const branchTransform = useCallback(
+    (branch: MajorBranch): TreeTransform | undefined => {
+      const branchNodes = [...branch.memberIds]
+        .map((id) => layout.positions.get(id))
+        .filter((n): n is PositionedPerson => Boolean(n));
+      if (!branchNodes.length) return undefined;
+      const minX = Math.min(...branchNodes.map((n) => n.x)) - 44;
+      const minY = Math.min(...branchNodes.map((n) => n.y)) - 44;
+      const maxX = Math.max(...branchNodes.map((n) => n.x + n.width)) + 44;
+      const maxY = Math.max(...branchNodes.map((n) => n.y + n.height)) + 64;
+      const bWidth = Math.max(220, maxX - minX);
+      const bHeight = Math.max(220, maxY - minY);
+      const frame = safeFrame();
+      const scale = Math.min(
+        1.05,
+        Math.max(
+          0.28,
+          Math.min(frame.safeWidth / bWidth, frame.safeHeight / bHeight),
+        ),
+      );
+      return {
+        scale,
+        x: frame.centerX - (minX + bWidth / 2) * scale,
+        y: frame.centerY - (minY + bHeight / 2) * scale,
+      };
+    },
+    [layout.positions, safeFrame],
+  );
+
+  const cameraStateRef = useRef({
+    branchTransform,
+    centerTarget,
+    fitTransform,
+    focusedBranchId,
+    includedSize: included.size,
+    position,
+  });
+  cameraStateRef.current = {
+    branchTransform,
+    centerTarget,
+    fitTransform,
+    focusedBranchId,
+    includedSize: included.size,
+    position,
+  };
+
   const initializedRef = useRef(false);
   useEffect(() => {
-    if (representation !== 'diagram' || !width || !height || !position) return;
-    const next = centerTarget(
-      currentTransformRef.current.scale,
-      midpoint(position),
-    );
-    if (!initializedRef.current) {
-      initializedRef.current = true;
-      setTransform(next);
-    } else {
-      animateCamera(next);
+    if (representation !== 'diagram' || !width || !height) return;
+    const state = cameraStateRef.current;
+    const activeBranch = state.focusedBranchId
+      ? layout.branches.find((b) => b.id === state.focusedBranchId)
+      : undefined;
+    const apply = (next: TreeTransform) => {
+      if (!initializedRef.current) {
+        initializedRef.current = true;
+        setTransform(next);
+      } else {
+        animateCamera(next);
+      }
+    };
+
+    if (activeBranch) {
+      const next = state.branchTransform(activeBranch);
+      if (next) {
+        apply(next);
+        return;
+      }
     }
-  }, [animateCamera, centerTarget, height, position, representation, width]);
+    if (scope === 'full' && state.includedSize <= 48) {
+      apply(state.fitTransform());
+      return;
+    }
+    if (!state.position) return;
+    apply(
+      state.centerTarget(
+        currentTransformRef.current.scale,
+        midpoint(state.position),
+      ),
+    );
+  }, [animateCamera, height, layout, representation, scope, width]);
 
   function handleUserGesture(next: TreeTransform) {
     stopCameraAnimation();
@@ -310,22 +439,22 @@ export function TreeExplorer({
 
   function fit() {
     if (!width || !height) return;
-    const frame = safeFrame();
-    const scale = Math.min(
-      1,
-      Math.max(
-        0.08,
-        Math.min(
-          frame.safeWidth / layout.width,
-          frame.safeHeight / layout.height,
-        ),
-      ),
-    );
-    animateCamera({
-      scale,
-      x: frame.centerX - (layout.width / 2) * scale,
-      y: frame.centerY - (layout.height / 2) * scale,
-    });
+    animateCamera(fitTransform());
+  }
+
+  function focusBranch(branch: MajorBranch | undefined) {
+    if (!branch || focusedBranchId === branch.id) {
+      setFocusedBranchId(undefined);
+      fit();
+      return;
+    }
+    setFocusedBranchId(branch.id);
+    if (scope === 'full' && branch.founderIds[0]) {
+      setSelected(branch.founderIds[0]);
+    }
+    if (!width || !height) return;
+    const next = branchTransform(branch);
+    if (next) animateCamera(next);
   }
 
   function focusPerson(id: string) {
@@ -335,6 +464,7 @@ export function TreeExplorer({
     if (representation === 'list') setRepresentation('diagram');
     if (!included.has(id)) {
       setScope('family');
+      setFocusedBranchId(undefined);
       setCollapsed(new Set());
       setTransform((current) => ({
         ...current,
@@ -343,10 +473,14 @@ export function TreeExplorer({
     } else {
       const target = layout.positions.get(id);
       if (target && width && height) {
+        if (focusedBranchId && target.branchId !== focusedBranchId) {
+          setFocusedBranchId(target.branchId);
+        }
         animateCamera(
           centerTarget(
             Math.max(currentTransformRef.current.scale, 0.8),
             midpoint(target),
+            true,
           ),
         );
       }
@@ -383,13 +517,18 @@ export function TreeExplorer({
     );
 
   const { colors, botanical } = theme;
+  const activeBranchIndex = position?.branchIndex;
+  const activeBranchLabel =
+    activeBranchIndex !== undefined
+      ? layout.branches.find((b) => b.index === activeBranchIndex)?.label
+      : undefined;
 
   const toolbar = (
     <View
       style={{
-        gap: 8,
+        gap: 7,
         paddingHorizontal: workspace ? 14 : 12,
-        paddingVertical: 10,
+        paddingVertical: 9,
         backgroundColor: botanical.glass,
         borderRadius: 20,
         borderWidth: 1,
@@ -415,14 +554,14 @@ export function TreeExplorer({
             alignItems: 'center',
             gap: 8,
             flexGrow: 1,
-            flexBasis: tablet ? 220 : 180,
-            maxWidth: desktop ? 300 : '100%',
+            flexBasis: tablet ? 210 : 170,
+            maxWidth: desktop ? 290 : '100%',
             backgroundColor: colors.surface,
             borderRadius: 999,
             borderWidth: 1,
             borderColor: colors.border,
             paddingHorizontal: 12,
-            minHeight: 38,
+            minHeight: 36,
           }}
         >
           <Icon name="search" size={16} color={colors.muted} />
@@ -437,7 +576,7 @@ export function TreeExplorer({
               minWidth: 0,
               color: colors.text,
               fontSize: 14,
-              paddingVertical: 6,
+              paddingVertical: 5,
             }}
           />
           {Boolean(search) && (
@@ -511,6 +650,7 @@ export function TreeExplorer({
                 aria-pressed={scope === item.value}
                 onPress={() => {
                   setScope(item.value);
+                  setFocusedBranchId(undefined);
                   setCollapsed(new Set());
                   setLimit(24);
                 }}
@@ -524,6 +664,107 @@ export function TreeExplorer({
           </Type>
         )}
       </View>
+
+      {/* Major Branch ('Клони') Orientation & Quick-Focus Pills */}
+      {representation === 'diagram' && hasBranchRow && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0 }}
+        >
+          <View
+            role="group"
+            aria-label="Family branches"
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              paddingTop: 2,
+            }}
+          >
+            <Type
+              variant="detail"
+              tone="muted"
+              style={{ fontSize: 12, fontWeight: '600' }}
+            >
+              Branches:
+            </Type>
+            <LinkPressable
+              accessibilityRole="button"
+              accessibilityLabel="Show all branches"
+              accessibilityState={{ selected: !focusedBranchId }}
+              onPress={() => focusBranch(undefined)}
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 4,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: !focusedBranchId ? colors.primary : colors.border,
+                backgroundColor: !focusedBranchId
+                  ? botanical.leafTint
+                  : colors.surface,
+              }}
+            >
+              <Type
+                variant="detail"
+                style={{
+                  fontSize: 12,
+                  fontWeight: !focusedBranchId ? '700' : '500',
+                  color: !focusedBranchId ? colors.primary : colors.text,
+                }}
+              >
+                All limbs
+              </Type>
+            </LinkPressable>
+
+            {layout.branches.map((branch) => {
+              const color = branchAccentColor(branch.index) ?? colors.primary;
+              const isSelected = focusedBranchId === branch.id;
+              return (
+                <LinkPressable
+                  key={branch.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Focus branch ${branch.label}`}
+                  accessibilityState={{ selected: isSelected }}
+                  onPress={() => focusBranch(branch)}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
+                    borderRadius: 999,
+                    borderWidth: isSelected ? 1.5 : 1,
+                    borderColor: isSelected ? color : colors.border,
+                    backgroundColor: isSelected
+                      ? colors.surface
+                      : colors.background,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 4,
+                      backgroundColor: color,
+                    }}
+                  />
+                  <Type
+                    variant="detail"
+                    style={{
+                      fontSize: 12,
+                      fontWeight: isSelected ? '700' : '600',
+                      color: isSelected ? color : colors.text,
+                    }}
+                  >
+                    {branch.label} ({branch.memberIds.size})
+                  </Type>
+                </LinkPressable>
+              );
+            })}
+          </View>
+        </ScrollView>
+      )}
 
       {/* Floating instant search results */}
       {Boolean(query) && (
@@ -689,7 +930,9 @@ export function TreeExplorer({
             viewport={{ width, height }}
             transform={transform}
             selected={focus}
+            focusedBranchId={focusedBranchId}
             collapsed={collapsed}
+            treeName={treeName}
             onSelect={(id) => {
               setSelected(id);
               if (tablet) setInspectorOpen(true);
@@ -721,7 +964,7 @@ export function TreeExplorer({
             left: 12,
             bottom: 12,
             gap: 6,
-            maxWidth: tablet ? 360 : 260,
+            maxWidth: tablet ? 370 : 260,
           }}
         >
           {legendOpen && (
@@ -741,12 +984,12 @@ export function TreeExplorer({
                 variant="detail"
                 style={{ fontWeight: '600', fontSize: 12 }}
               >
-                Reading the Living Tree
+                Reading the Branching Oak
               </Type>
               <Type variant="detail" tone="muted" style={{ fontSize: 11.5 }}>
-                Roots & trunk anchor oldest ancestors; curved boughs grow upward
-                to descendants. Golden + seals join partners; dashed limbs show
-                step or uncertain links.
+                Founders anchor the trunk; each child lineage grows along its
+                own distinct wooden limb & colored crest. Partners share a +
+                plaque; tap any Branch pill above to isolate one limb.
               </Type>
             </View>
           )}
@@ -830,7 +1073,8 @@ export function TreeExplorer({
               backgroundColor: botanical.glass,
               borderRadius: 20,
               borderWidth: 1.5,
-              borderColor: botanical.sapGold,
+              borderColor:
+                branchAccentColor(activeBranchIndex) ?? botanical.sapGold,
               padding: inspectorOpen ? 14 : 8,
               gap: 10,
               ...theme.shadows.floating,
@@ -845,20 +1089,21 @@ export function TreeExplorer({
             >
               <View
                 style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 20,
+                  width: 38,
+                  height: 38,
+                  borderRadius: 19,
                   borderWidth: 1.5,
                   borderColor: botanical.sapGold,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  backgroundColor: colors.primary,
+                  backgroundColor:
+                    branchAccentColor(activeBranchIndex) ?? colors.primary,
                 }}
               >
                 <Type
                   variant="label"
                   style={{
-                    color: colors.onPrimary,
+                    color: '#FFFFFF',
                     fontFamily: theme.typography.heading.fontFamily,
                   }}
                 >
@@ -869,13 +1114,16 @@ export function TreeExplorer({
                 <Type
                   variant="heading"
                   numberOfLines={1}
-                  style={{ fontSize: 18, lineHeight: 23 }}
+                  style={{ fontSize: 17.5, lineHeight: 22 }}
                 >
                   {active.name}
                 </Type>
                 <Type variant="detail" tone="muted" numberOfLines={1}>
                   {[
-                    `Generation ${position?.generation ?? 1}`,
+                    `Gen ${position?.generation ?? 1}`,
+                    activeBranchLabel
+                      ? `Branch ${activeBranchLabel}`
+                      : undefined,
                     active.lifespan || active.subtitle,
                   ]
                     .filter(Boolean)

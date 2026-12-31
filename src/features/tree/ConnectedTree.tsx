@@ -12,10 +12,12 @@ import { TreeExplorer } from './TreeExplorer';
 
 export function ConnectedTree({
   treeId,
+  treeName,
   canEdit,
   headerSlot,
 }: {
   treeId: string;
+  treeName?: string;
   canEdit: boolean;
   headerSlot?: ReactNode;
 }) {
@@ -73,6 +75,7 @@ export function ConnectedTree({
       connections={query.data.connections}
       canEdit={canEdit}
       workspace
+      treeName={treeName ?? auth.account?.treeName}
       headerSlot={headerSlot}
     />
   );

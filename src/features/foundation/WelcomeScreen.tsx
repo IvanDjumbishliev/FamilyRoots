@@ -352,7 +352,15 @@ export function WelcomeScreen() {
               </View>
 
               {people.length ? (
-                <TreePreview people={people} connections={connections} />
+                <TreePreview
+                  people={people}
+                  connections={connections}
+                  treeName={
+                    connected
+                      ? account?.treeName || 'Family history'
+                      : snapshot.familyName
+                  }
+                />
               ) : (
                 <View
                   style={{
@@ -791,9 +799,11 @@ export function WelcomeScreen() {
 function TreePreview({
   people,
   connections,
+  treeName,
 }: {
   people: TreePerson[];
   connections: readonly Connection[];
+  treeName?: string;
 }) {
   const { theme } = useTheme();
   const reduced = useReducedMotion();
@@ -931,6 +941,7 @@ function TreePreview({
             transform={transform}
             selected={selected}
             collapsed={new Set()}
+            treeName={treeName}
             onSelect={setSelected}
             onChange={(next) => {
               stopPreviewAnimation();

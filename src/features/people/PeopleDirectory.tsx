@@ -151,6 +151,7 @@ export function PeopleDirectory({
           <ConnectedTree
             key={tree}
             treeId={tree}
+            treeName={result.data?.name}
             canEdit={result.data?.canEdit ?? false}
             headerSlot={switcher}
           />

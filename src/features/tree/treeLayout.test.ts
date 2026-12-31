@@ -268,3 +268,84 @@ test('aligns married-in spouses without recorded parents to their partner genera
   assert.ok(grandpa.y > wife.y);
   assert.equal(layout.unions.length, 2);
 });
+
+test('separates sibling lineages into distinct non-crossing major branches with forked limbs', () => {
+  const graph = indexTree(
+    people(
+      'founderA',
+      'founderB',
+      'leftChild',
+      'leftSpouse',
+      'centerChild',
+      'rightChild',
+      'leftGrand1',
+      'leftGrand2',
+      'centerGrand',
+      'rightGrand',
+    ),
+    [
+      partner('founderA', 'founderB'),
+      edge('founderA', 'leftChild'),
+      edge('founderB', 'leftChild'),
+      edge('founderA', 'centerChild'),
+      edge('founderB', 'centerChild'),
+      edge('founderA', 'rightChild'),
+      edge('founderB', 'rightChild'),
+      partner('leftChild', 'leftSpouse'),
+      edge('leftChild', 'leftGrand1'),
+      edge('leftSpouse', 'leftGrand1'),
+      edge('leftChild', 'leftGrand2'),
+      edge('leftSpouse', 'leftGrand2'),
+      edge('centerChild', 'centerGrand'),
+      edge('rightChild', 'rightGrand'),
+    ],
+  );
+  const layout = layoutTree(graph, new Set(graph.byId.keys()));
+  assert.equal(layout.branches.length, 3);
+  const byBranch = new Map(layout.branches.map((b) => [b.label, b]));
+  const leftBranch = [...byBranch.values()].find((b) =>
+    b.memberIds.has('leftGrand1'),
+  )!;
+  const rightBranch = [...byBranch.values()].find((b) =>
+    b.memberIds.has('rightGrand'),
+  )!;
+  assert.notEqual(leftBranch.id, rightBranch.id);
+  const lg1 = layout.positions.get('leftGrand1')!;
+  const lg2 = layout.positions.get('leftGrand2')!;
+  const cg = layout.positions.get('centerGrand')!;
+  const rg = layout.positions.get('rightGrand')!;
+  // Subtree horizontal sectors stay disjoint (no branch interleaving)
+  const leftMaxX = Math.max(lg1.x, lg2.x);
+  const leftMinX = Math.min(lg1.x, lg2.x);
+  assert.ok(
+    leftMaxX < cg.x || leftMinX > cg.x,
+    'left branch grandchildren stay grouped on their own limb',
+  );
+  // Dome arch puts outer wings slightly lower than the central apex of the same generation
+  assert.ok(Math.max(lg1.y, rg.y) >= cg.y);
+  // Deduplicated forked wooden limbs avoid double father+mother X-crossing lines
+  assert.ok(layout.woodenLimbs.length < layout.lines.length);
+  assert.ok(layout.crownTwigs.length > 0);
+});
+
+test('includes secondary connected trees in major branches alongside a forked primary tree', () => {
+  const graph = indexTree(
+    people('root', 'childA', 'childB', 'otherRoot', 'otherChild'),
+    [
+      edge('root', 'childA'),
+      edge('root', 'childB'),
+      edge('otherRoot', 'otherChild'),
+    ],
+  );
+  const layout = layoutTree(graph, new Set(graph.byId.keys()));
+  assert.equal(layout.branches.length, 3);
+  const secondaryBranch = layout.branches.find((b) =>
+    b.memberIds.has('otherRoot'),
+  );
+  assert.ok(secondaryBranch);
+  assert.ok(secondaryBranch.memberIds.has('otherChild'));
+  assert.equal(
+    layout.positions.get('otherChild')?.branchId,
+    secondaryBranch.id,
+  );
+});

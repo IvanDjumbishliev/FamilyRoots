@@ -42,6 +42,7 @@ function DemoTree() {
         canEdit
         isDemo
         workspace
+        treeName={snapshot.familyName}
         headerSlot={
           <View
             style={{
